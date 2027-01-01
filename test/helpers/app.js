@@ -64,15 +64,16 @@ export function deliver(client, values = VALUES, { base = BASE, retain = false }
 /**
  * The firmware behind the fake broker, as MHI-AC-Ctrl.ino does: a value is
  * published when it changes, `cmd_received` after each command (but a valid
- * setpoint). `modePower`: built with POWERON_WHEN_CHANGING_MODE.
+ * setpoint). `modePower`: built with POWERON_WHEN_CHANGING_MODE. `board.mute`:
+ * nothing comes back; `board.slow`: only the replies do, not the new states.
  */
 export function simulateBoard(mqtt, { base = BASE, modePower = false, state = {} } = {}) {
   const now = { Power: 'On', Mode: 'Heat', Tsetpoint: '21.0', Fan: '2', Vanes: '3', ...state };
-  const board = { state: now, mute: false };
+  const board = { state: now, mute: false, slow: false };
   const change = (client, name, value) => {
     if (now[name] !== value) {
       now[name] = value;
-      if (!board.mute) client.deliver(`${base}/${name}`, value);
+      if (!board.mute && !board.slow) client.deliver(`${base}/${name}`, value);
     }
   };
   const allowed = {
@@ -198,6 +199,16 @@ export async function command(context, key, value, { base = BASE, advance = true
   }
   return advance ? (await within(done), ack) : { done, get: () => ack };
 }
+
+/** The command of `key`, called with no turn of the event loop before it. */
+export const callNow = ({ app, gladys }, key, value, { base = BASE } = {}) => {
+  const device = gladys.devices.find((d) => d.external_id === DEVICE(base));
+  return app.setValue(
+    device,
+    device.features.find((f) => f.external_id === F(key, base)),
+    value,
+  );
+};
 
 /** Lets the event loop turn until `condition()` holds (bounded: throws after 200 turns). */
 export async function until(condition, what = 'condition') {

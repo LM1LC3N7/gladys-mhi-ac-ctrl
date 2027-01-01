@@ -74,32 +74,32 @@
   {
     "name": "off blocked by an offline board",
     "file": "src/app.js",
-    "from": "if (!off && (!unit.heard || unit.announced === false)) {",
-    "to": "if (!unit.heard || unit.announced === false) {"
+    "from": "    if (off) {\n      unit.offsAsked += 1;",
+    "to": "    if (off) {\n      if (!unit.heard || unit.announced === false) throw this.error(ERRORS.boardGone);\n      unit.offsAsked += 1;"
   },
   {
     "name": "commands to an offline board",
     "file": "src/app.js",
-    "from": "if (!off && (!unit.heard || unit.announced === false)) {",
+    "from": "if (!unit.heard || unit.announced === false) {",
     "to": "if (false) {"
   },
   {
     "name": "off does not reconnect",
     "file": "src/app.js",
-    "from": "if (off && !this.client?.connected) {",
-    "to": "if (false) {"
+    "from": "        await this.reconnectFor(connectBy);",
+    "to": ""
   },
   {
     "name": "off gives no way to a newer on",
     "file": "src/app.js",
-    "from": "if (unit.sent.get(key) !== sent) {",
+    "from": "if (off.overtaken || this.offs.get(base) !== off) {",
     "to": "if (false) {"
   },
   {
     "name": "off sends refused credentials",
     "file": "src/app.js",
-    "from": "if (this.config.problem || this.stopped || this.credKey === this.refusedKey) {",
-    "to": "if (this.config.problem || this.stopped) {"
+    "from": "      this.credKey === this.refusedKey ||\n      deadline <= now",
+    "to": "      deadline <= now"
   },
   {
     "name": "off in the pause: no pause again",
@@ -134,7 +134,7 @@
   {
     "name": "untaken not told at once",
     "file": "src/app.js",
-    "from": "answers.length === sends.length && !answers.some((a) => a.code === 0)",
+    "from": "!answers.some((a) => a.code === 0)",
     "to": "false"
   },
   {
@@ -170,8 +170,8 @@
   {
     "name": "lost connection not seen",
     "file": "src/mqtt.js",
-    "from": "  client.on('close', onClose);\n",
-    "to": ""
+    "from": "  client.on('close', onClose);\n  client.publish(",
+    "to": "  client.publish("
   },
   {
     "name": "another acknowledgement taken",
@@ -206,7 +206,7 @@
   {
     "name": "on by Power for a mode firmware",
     "file": "src/aircon.js",
-    "from": "if (!modeOff) {",
+    "from": "if (!byMode) {",
     "to": "if (true) {"
   },
   {
@@ -226,5 +226,323 @@
     "file": "src/mqtt.js",
     "from": "if (length + this.header.length > this.max) {",
     "to": "if (false) {"
+  },
+  {
+    "name": "off: a failed attempt not made again",
+    "file": "src/app.js",
+    "from": "      this.connectionOver();\n      this.chaseSoon();",
+    "to": "      this.connectionOver();"
+  },
+  {
+    "name": "off: a stuck attempt waited for",
+    "file": "src/app.js",
+    "from": "      if (!this.replaceable) {",
+    "to": "      if (true) {"
+  },
+  {
+    "name": "off: a slow attempt replaced again and again",
+    "file": "src/app.js",
+    "from": "      this.replaceable = false;\n    }\n    this.connectNow({ quiet: true });",
+    "to": "    }\n    this.connectNow({ quiet: true });"
+  },
+  {
+    "name": "off: the quick tries slow down the usual pace",
+    "file": "src/app.js",
+    "from": "if (!this.wasConnected && !this.offWanted()) {",
+    "to": "if (!this.wasConnected) {"
+  },
+  {
+    "name": "off: the quick tries end in the pause",
+    "file": "src/app.js",
+    "from": "    if (!quick) {",
+    "to": "    if (true) {"
+  },
+  {
+    "name": "off: dead connection kept until the deadline",
+    "file": "src/app.js",
+    "from": "ackBy: tries === 0 && ackBy <= connectBy ? ackBy : undefined",
+    "to": "ackBy: undefined"
+  },
+  {
+    "name": "off: not published again",
+    "file": "src/app.js",
+    "from": "if (!dead || this.monotonic() >= connectBy) {",
+    "to": "if (true) {"
+  },
+  {
+    "name": "off: publications unbounded",
+    "file": "src/constants.js",
+    "from": "offTries: 3",
+    "to": "offTries: 1000"
+  },
+  {
+    "name": "off: answered when the connection time is over",
+    "file": "src/app.js",
+    "from": "FEATURES.POWER, command, answerBy, {",
+    "to": "FEATURES.POWER, command, connectBy, {"
+  },
+  {
+    "name": "off not kept",
+    "file": "src/app.js",
+    "from": "off.kept = useful && !off.cancelled && !off.overtaken;",
+    "to": "off.kept = false;"
+  },
+  {
+    "name": "off kept after a newer command",
+    "file": "src/app.js",
+    "from": "    this.cancelOff(unit.base);\n    if (!this.client",
+    "to": "    if (!this.client"
+  },
+  {
+    "name": "off kept after a live Power",
+    "file": "src/app.js",
+    "from": "      this.cancelOff(unit.base);\n      if (value.state === 0) {",
+    "to": "      if (value.state === 0) {"
+  },
+  {
+    "name": "off cancelled before it is kept, kept all the same",
+    "file": "src/app.js",
+    "from": "useful && !off.cancelled && !off.overtaken",
+    "to": "useful"
+  },
+  {
+    "name": "off kept for ever",
+    "file": "src/app.js",
+    "from": "() => this.releaseOff(off)",
+    "to": "() => {}"
+  },
+  {
+    "name": "kept off sent at each connection",
+    "file": "src/app.js",
+    "from": "    off.notice = 'unconfirmed';\n    this.releaseOff(off);",
+    "to": "    off.notice = 'unconfirmed';"
+  },
+  {
+    "name": "kept off not sent at the connection",
+    "file": "src/app.js",
+    "from": "    for (const off of this.offs.values()) {\n      this.sendKept(off);\n    }\n",
+    "to": ""
+  },
+  {
+    "name": "kept off not sent when the board connects",
+    "file": "src/app.js",
+    "from": "        this.sendKept(off);\n      }\n    }\n  }",
+    "to": "      }\n    }\n  }"
+  },
+  {
+    "name": "kept off: one try only while the board subscribes",
+    "file": "src/app.js",
+    "from": "if (off.kept && off.boardTries > 0) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "kept off: unbounded tries while the board subscribes",
+    "file": "src/app.js",
+    "from": "        off.boardTries -= 1;\n",
+    "to": ""
+  },
+  {
+    "name": "kept though the board answered",
+    "file": "src/app.js",
+    "from": "!refused && !result?.ok",
+    "to": "!refused"
+  },
+  {
+    "name": "kept though refused",
+    "file": "src/app.js",
+    "from": "!refused && !result?.ok",
+    "to": "!result?.ok"
+  },
+  {
+    "name": "kept off alive after the stop",
+    "file": "src/app.js",
+    "from": "        this.timers.clearTimeout(off.timer);\n      }\n      this.offs.clear();",
+    "to": "      }"
+  },
+  {
+    "name": "the command does not wait for a board coming back",
+    "file": "src/app.js",
+    "from": "(await this.seenOffBy(off, answerBy))",
+    "to": "false"
+  },
+  {
+    "name": "failed off not in the status",
+    "file": "src/app.js",
+    "from": "const shown = T.withOffs([...this.offs.values()], message);",
+    "to": "const shown = message;"
+  },
+  {
+    "name": "failed off in the status for ever",
+    "file": "src/app.js",
+    "from": "    if (off && !off.active) {\n      this.forgetOff(base);",
+    "to": "    if (off && !off.active) {"
+  },
+  {
+    "name": "connection kept without an acknowledgement",
+    "file": "src/app.js",
+    "from": "    } else if (outcome === 'unanswered' && this.client === client) {\n      this.cutConnection();\n    }",
+    "to": "    }"
+  },
+  {
+    "name": "closed, not reset",
+    "file": "src/mqtt.js",
+    "from": "        tcp.resetAndDestroy();",
+    "to": "        tcp.destroy();"
+  },
+  {
+    "name": "no ping before a command",
+    "file": "src/app.js",
+    "from": "    await this.checkBroker(unit);\n",
+    "to": ""
+  },
+  {
+    "name": "older command after an off",
+    "file": "src/app.js",
+    "from": "if (unit.offsAsked !== offsAsked) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "option turned off during the ping",
+    "file": "src/app.js",
+    "from": "    if (!this.config.allowCommands) {\n      throw this.error(ERRORS.disabled);\n    }\n  }",
+    "to": "  }"
+  },
+  {
+    "name": "other commands not told of the cut",
+    "file": "src/app.js",
+    "from": "          waiter.lost();\n",
+    "to": ""
+  },
+  {
+    "name": "queued by mqtt.js when not connected",
+    "file": "src/mqtt.js",
+    "from": "  if (!client.connected) {",
+    "to": "  if (false) {"
+  },
+  {
+    "name": "not written at once: kept by mqtt.js",
+    "file": "src/mqtt.js",
+    "from": "    id = client.getLastMessageId();\n",
+    "to": ""
+  },
+  {
+    "name": "already so without the board",
+    "file": "src/app.js",
+    "from": "        ok = true;\n        if (already) {\n          resolve('seen');\n        }",
+    "to": "        ok = true;"
+  },
+  {
+    "name": "already so: any reply is enough",
+    "file": "src/app.js",
+    "from": "        if (text !== REPLIES.OK) {\n          reply = text;\n          return;\n        }",
+    "to": "        reply = text;"
+  },
+  {
+    "name": "the last reply wins for an off",
+    "file": "src/app.js",
+    "from": "ok || reply === undefined ?",
+    "to": "reply === undefined ?"
+  },
+  {
+    "name": "retained reply taken",
+    "file": "src/app.js",
+    "from": "      if (live) {\n        this.onReply(unit, text);",
+    "to": "      if (true) {\n        this.onReply(unit, text);"
+  },
+  {
+    "name": "late reply given to the next command",
+    "file": "src/app.js",
+    "from": "unit.replies.filter((entry) => entry.until > now)",
+    "to": "unit.replies.filter((entry) => unit.waiting.get(FEATURES.FAN) === entry.waiter)"
+  },
+  {
+    "name": "unconfirmed mode before an off",
+    "file": "src/app.js",
+    "from": "[key, ...(key === FEATURES.POWER ? [FEATURES.MODE] : [])]",
+    "to": "[key]"
+  },
+  {
+    "name": "erased topic proves",
+    "file": "src/app.js",
+    "from": "    if (text === '') {",
+    "to": "    if (text === '' && !live) {"
+  },
+  {
+    "name": "erased retained topic heard",
+    "file": "src/app.js",
+    "from": "    if (text === '') {",
+    "to": "    if (text === '' && live) {"
+  },
+  {
+    "name": "late value not dated",
+    "file": "src/publisher.js",
+    "from": "const late = age >",
+    "to": "const late = false && age >"
+  },
+  {
+    "name": "waiting values of a gone board sent",
+    "file": "src/app.js",
+    "from": "      this.dropPending(unit.ids.feature(key));",
+    "to": ""
+  },
+  {
+    "name": "dropped value thought to be in Gladys",
+    "file": "src/app.js",
+    "from": "      this.known.set(id, { value: {} });",
+    "to": ""
+  },
+  {
+    "name": "waiting values kept across a configuration",
+    "file": "src/app.js",
+    "from": "...this.publisher.pending.keys(), ",
+    "to": ""
+  },
+  {
+    "name": "value dropped while sent comes back",
+    "file": "src/publisher.js",
+    "from": "return this.sending.delete(featureId) || waited;",
+    "to": "return waited;"
+  },
+  {
+    "name": "lastMode kept across a loss",
+    "file": "src/app.js",
+    "from": "    unit.lastMode = undefined;\n    unit.replies",
+    "to": "    unit.replies"
+  },
+  {
+    "name": "lastMode of a retained value ignored",
+    "file": "src/app.js",
+    "from": "          unit.lastMode = entry.value.state;\n",
+    "to": ""
+  },
+  {
+    "name": "firmware not learned from the reply",
+    "file": "src/app.js",
+    "from": "      unit.byMode = text === REPLIES.UNKNOWN;",
+    "to": ""
+  },
+  {
+    "name": "configuration not read: wrong cause",
+    "file": "src/app.js",
+    "from": "    if (!this.started) {\n      throw",
+    "to": "    if (false) {\n      throw"
+  },
+  {
+    "name": "Troom 0x00 read",
+    "file": "src/aircon.js",
+    "from": "number(-15, 48.25)",
+    "to": "number(-15.25, 48.25)"
+  },
+  {
+    "name": "Troom 0xff read",
+    "file": "src/aircon.js",
+    "from": "number(-15, 48.25)",
+    "to": "number(-15, 48.5)"
+  },
+  {
+    "name": "left/right vane 6 on 7",
+    "file": "src/aircon.js",
+    "from": "['6', 8]",
+    "to": "['6', 7]"
   }
 ]

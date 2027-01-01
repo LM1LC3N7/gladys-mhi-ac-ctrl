@@ -78,10 +78,14 @@ test/                             node --test, SDK fake Gladys, simulated board,
   manifest texts, and `docs/en.md` / `docs/fr.md`, kept in sync.
 - **Commands.** `publishOnce` (src/mqtt.js) is the only thing that publishes, and
   only `setValue` calls it: nothing at the start, at a reconnection nor from the
-  test button. QoS 1, not retained, never sent again (mqtt.js would: the message
-  is taken out of its store). The setpoint stays within 18 to 30 °C.
+  test button, except an off kept (below). QoS 1, not retained, never sent again
+  (mqtt.js would: the message is taken out of its store; the system would: the
+  connection is reset). Broker pinged first. The acknowledgement of the broker is
+  never a success. The setpoint stays within 18 to 30 °C.
 - **Off is never blocked**: no option, no online board, no /data needed; sent
-  both as `set/Power` and `set/Mode`. Update the list of its refusals in the
+  both as `set/Power` and `set/Mode`, again on a new connection within the command,
+  then kept 2 minutes in memory (never /data) for one send. Nothing older leaves
+  after it. A failed one is said in the status. Update the list of its refusals in the
   docs if one is added.
 - **Freshness.** A retained value has no known age: only a live value read from
   the air conditioner makes the retained core ones current, sent dated. An

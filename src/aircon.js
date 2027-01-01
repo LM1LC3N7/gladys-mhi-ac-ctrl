@@ -100,6 +100,9 @@ const number = (min, max) => (text) => state(decimal(text, min, max));
 const choice = (table) => (text) => state(table.find(([payload]) => payload === text)?.[1]);
 
 /**
+ * `Troom` is one byte, (byte - 61) / 4: -15.25 and 48.5 are its 0x00 and 0xff, a
+ * value not read rather than a temperature.
+ *
  * topic -> { key, parse }. `parse` gives { state } or { code } (the error, put
  * into words when sent), or undefined: unknown.
  */
@@ -110,7 +113,7 @@ export const TOPICS = {
   Fan: { key: FEATURES.FAN, parse: choice(FANS) },
   Vanes: { key: FEATURES.SWING_V, parse: choice(VANES) },
   VanesLR: { key: FEATURES.SWING_H, parse: choice(VANES_LR) },
-  Troom: { key: FEATURES.INDOOR, parse: number(-20, 50) },
+  Troom: { key: FEATURES.INDOOR, parse: number(-15, 48.25) },
   Errorcode: {
     key: FEATURES.ERROR,
     parse: (text) => {
@@ -139,6 +142,7 @@ export const MEASUREMENTS = new Set([FEATURES.INDOOR, FEATURES.OUTDOOR, FEATURES
 export const CONNECTED = 'connected';
 export const VERSION = 'Version';
 export const REPLY = 'cmd_received';
+export const REPLIES = { OK: 'o.k.', UNKNOWN: 'unknown command' };
 const BOARD_TOPICS = [CONNECTED, VERSION, REPLY];
 /** Operating data: any of it, live, proves that the board still reads the unit. */
 const OPDATA = 'OpData/';
@@ -285,9 +289,10 @@ export function strictNumber(value) {
  *
  * Off is sent both ways (`Power` then `Mode`): each kind of firmware obeys one
  * and answers the other with an error that changes nothing, and no guess about
- * the firmware can then make an "off" fail.
+ * the firmware can then make an "off" fail. `byMode`: known to be built with
+ * POWERON_WHEN_CHANGING_MODE, it only turns on by a mode.
  */
-export function commandOf(key, raw, { modeOff = false, lastMode } = {}) {
+export function commandOf(key, raw, { byMode = false, lastMode } = {}) {
   const n = strictNumber(raw);
   if (n === undefined) {
     return { error: 'badValue' };
@@ -307,7 +312,7 @@ export function commandOf(key, raw, { modeOff = false, lastMode } = {}) {
     if (n !== 1) {
       return { error: 'badValue' };
     }
-    if (!modeOff) {
+    if (!byMode) {
       return { value: 1, matches: exact, messages: [['Power', 'On']] };
     }
     const mode = MODES.find(([, value]) => value === lastMode)?.[0];

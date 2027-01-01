@@ -25,11 +25,12 @@ import { normalizeConfig, parseBases, parseBrokerUrl } from '../src/config.js';
 import { FEATURES, LIMITS, TIMINGS } from '../src/constants.js';
 import { age } from '../src/i18n.js';
 import { refusedMark, sameMark, unitId } from '../src/identity.js';
-import { MAX_PACKET, PacketGuard, errorReason, isRefusal } from '../src/mqtt.js';
+import { MAX_PACKET, PacketGuard, errorReason, isRefusal, publishOnce } from '../src/mqtt.js';
 import { StatePublisher } from '../src/publisher.js';
 import { fileStore, normalizeMemory, serializeMemory, unansweredWait } from '../src/store.js';
 import { SALT } from './helpers/app.js';
 import { testClock } from './helpers/clock.js';
+import { fakeConnector } from './helpers/fakeMqtt.js';
 
 test('broker address: completed, bounded, never credentials inside', () => {
   assert.deepEqual(parseBrokerUrl('192.168.1.20'), {
@@ -129,6 +130,15 @@ test('payloads: exactly those of the firmware, anything else is unknown, never 0
   assert.deepEqual(read('VanesLR', '7'), { state: 9 });
   assert.deepEqual(read('Troom', '20.25'), { state: 20.25 });
   assert.deepEqual(read('Troom', '0.00'), { state: 0 });
+  // Its byte at 0x00 and 0xff: not read, rather than a temperature.
+  assert.equal(read('Troom', '-15.25'), undefined);
+  assert.equal(read('Troom', '48.50'), undefined);
+  assert.deepEqual(read('Troom', '48.25'), { state: 48.25 });
+  assert.deepEqual(read('Troom', '-15.00'), { state: -15 });
+  assert.deepEqual(
+    ['5', '6', '7'].map((n) => read('VanesLR', n).state),
+    [6, 8, 9],
+  );
   for (const bad of ['', ' ', 'nan', '1e1', '0x10', '20,5', '99', '<=30']) {
     assert.equal(read('Troom', bad), undefined, JSON.stringify(bad));
   }
@@ -181,11 +191,11 @@ test('commands: each value to its payload, off both ways, unknown values refused
     ['Mode', 'Off'],
   ];
   assert.deepEqual(commandOf(FEATURES.POWER, 0).messages, off);
-  assert.deepEqual(commandOf(FEATURES.POWER, 0, { modeOff: true }).messages, off);
+  assert.deepEqual(commandOf(FEATURES.POWER, 0, { byMode: true }).messages, off);
   assert.deepEqual(commandOf(FEATURES.POWER, 1).messages, [['Power', 'On']]);
-  const byMode = { modeOff: true, lastMode: 2 };
+  const byMode = { byMode: true, lastMode: 2 };
   assert.deepEqual(commandOf(FEATURES.POWER, 1, byMode).messages, [['Mode', 'Heat']]);
-  assert.equal(commandOf(FEATURES.POWER, 1, { modeOff: true }).error, 'chooseMode');
+  assert.equal(commandOf(FEATURES.POWER, 1, { byMode: true }).error, 'chooseMode');
   assert.equal(commandOf(FEATURES.POWER, 2).error, 'badValue');
   for (const key of [FEATURES.INDOOR, FEATURES.ERROR, 'constructor', undefined]) {
     assert.equal(commandOf(key, 1).error, 'readOnly', key);
@@ -366,6 +376,50 @@ test('publisher: a value arriving during a send that fails is not overwritten', 
   await clock.advance(10_000);
   p.stop();
   assert.deepEqual(sent, ['failed', 2]);
+});
+
+test('publisher: a value dropped during a send that fails does not come back', async () => {
+  const clock = testClock();
+  const sent = [];
+  let p;
+  let fail = true;
+  const gladys = {
+    publishChangedStates: async (batch) => {
+      if (fail) {
+        fail = false;
+        assert.equal(p.drop('a'), true, 'being sent: Gladys may not have it');
+        throw new Error('503');
+      }
+      sent.push(...batch.map((s) => s.device_feature_external_id));
+    },
+  };
+  p = new StatePublisher({
+    gladys,
+    logger: { warn: () => {} },
+    monotonic: clock.monotonic,
+    timers: clock.timers,
+  });
+  p.start();
+  p.push('a', { state: 1 });
+  p.push('b', { state: 1 });
+  await clock.advance(20_000);
+  p.stop();
+  assert.deepEqual(sent, ['b']);
+  assert.equal(p.drop('b'), false, 'already there');
+});
+
+test('publishOnce: not connected, nothing is left in mqtt.js to leave later', async () => {
+  const { connect } = fakeConnector();
+  const client = connect({}, {});
+  assert.deepEqual(await publishOnce(client, 'AC/set/Power', 'On').done, { lost: false });
+  assert.equal(client.published.length, 0);
+  // Said to be connected, but not written at once: taken back.
+  client.connected = true;
+  client.publish = () => {
+    client.lastId = 7;
+  };
+  assert.deepEqual(await publishOnce(client, 'AC/set/Power', 'On').done, { lost: false });
+  assert.deepEqual(client.removed, [7]);
 });
 
 test('memory: bounded, never a secret, unknown keys dropped, a salt always', () => {

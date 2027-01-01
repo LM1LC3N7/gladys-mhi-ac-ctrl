@@ -4,7 +4,7 @@
 // carries the user name nor the password of the broker.
 // -----------------------------------------------------------------------------
 
-import { LIMITS } from './constants.js';
+import { LIMITS, TIMINGS } from './constants.js';
 
 const PACKET_KB = Math.round(LIMITS.packetBytes / 1024);
 
@@ -114,8 +114,49 @@ const listed = (list) => [
   names(list, (n) => `et ${n} de plus`),
 ];
 
+const KEPT = age(TIMINGS.offKeep);
+
 /** Status texts (multi-language objects for setConnectionStatus). */
 export const T = {
+  /**
+   * `message`, after the offs that did not succeed: the only place where Gladys
+   * shows it. [{ base, notice: 'unsent' | 'unconfirmed', kept }]
+   */
+  withOffs: (offs, message) => {
+    const en = [];
+    const fr = [];
+    const add = (notice, kept, textEn, textFr) => {
+      const bases = offs.filter((o) => o.notice === notice && o.kept === kept).map((o) => o.base);
+      if (bases.length > 0) {
+        const [a, b] = listed(bases);
+        en.push(textEn(a));
+        fr.push(textFr(b));
+      }
+    };
+    add(
+      'unsent',
+      true,
+      (n) => `OFF NOT SENT to: ${n}. One new try if the connection comes back within ${KEPT}.`,
+      (n) => `ARRÊT NON ENVOYÉ à : ${n}. Un nouvel essai si la connexion revient sous ${KEPT}.`,
+    );
+    add(
+      'unsent',
+      false,
+      (n) => `OFF NOT SENT to: ${n}. Turn it off again.`,
+      (n) => `ARRÊT NON ENVOYÉ à : ${n}. Recommencez.`,
+    );
+    for (const kept of [true, false]) {
+      add(
+        'unconfirmed',
+        kept,
+        (n) => `OFF NOT CONFIRMED: ${n}. Check the air conditioner.`,
+        (n) => `ARRÊT NON CONFIRMÉ : ${n}. Vérifiez le climatiseur.`,
+      );
+    }
+    return en.length === 0
+      ? message
+      : both([...en, message.en].join(' '), [...fr, message.fr].join(' '));
+  },
   problem: (key) => PROBLEMS[key] ?? PROBLEMS.invalid,
   configUnread: (wait) =>
     both(
@@ -236,6 +277,10 @@ export const ERRORS = {
     'Commands are disabled (except off): turn on "Allow the commands" in the configuration of the integration. Not sent.',
     "Les commandes sont désactivées (sauf l'arrêt) : activez « Autoriser les commandes » dans la configuration de l'intégration. Non envoyée.",
   ),
+  configUnread: both(
+    'The configuration has not been read from Gladys yet: not sent. Try again in a few seconds.',
+    "La configuration n'a pas encore été lue dans Gladys : non envoyée. Réessayez dans quelques secondes.",
+  ),
   notConfigured: both(
     'The configuration of the integration is not complete: not sent.',
     "La configuration de l'intégration n'est pas complète : non envoyée.",
@@ -258,6 +303,10 @@ export const ERRORS = {
     'The MQTT broker is not reached: not sent.',
     "Le broker MQTT n'est pas joint : non envoyée.",
   ),
+  brokerSilent: both(
+    'The MQTT broker does not answer any more: not sent.',
+    'Le broker MQTT ne répond plus : non envoyée.',
+  ),
   refusedByBroker: both(
     'The MQTT broker refused the credentials of the integration: not sent.',
     "Le broker MQTT a refusé les identifiants de l'intégration : non envoyée.",
@@ -277,9 +326,21 @@ export const ERRORS = {
       `Le broker a refusé le message (code ${code} ; vérifiez les droits de l'utilisateur sur les sujets set/) : non appliquée.`,
     ),
   lost: both(
-    'The connection to the broker was lost while sending: maybe sent, without confirmation. It is not sent again; check the air conditioner.',
-    "La connexion au broker a été perdue pendant l'envoi : peut-être envoyée, sans confirmation. Elle n'est pas renvoyée ; vérifiez le climatiseur.",
+    'The connection to the broker was lost while sending: maybe sent, not confirmed. Check the air conditioner.',
+    "La connexion au broker a été perdue pendant l'envoi : peut-être envoyée, pas confirmée. Vérifiez le climatiseur.",
   ),
+  unanswered: both(
+    'The broker did not acknowledge the command: not confirmed. The connection was closed so that it does not leave later. Check the air conditioner.',
+    "Le broker n'a pas accusé réception de la commande : pas confirmée. La connexion a été coupée pour qu'elle ne parte pas plus tard. Vérifiez le climatiseur.",
+  ),
+  /** What happened to an off, and whether it is kept. */
+  off: (text, kept) =>
+    kept
+      ? both(
+          `${text.en} Off is sent once more if the connection comes back within ${KEPT}.`,
+          `${text.fr} L'arrêt est envoyé encore une fois si la connexion revient sous ${KEPT}.`,
+        )
+      : text,
   replaced: both(
     'Sent, then replaced by a newer command.',
     'Envoyée, puis remplacée par une commande plus récente.',
@@ -294,7 +355,7 @@ export const ERRORS = {
       `Envoyée, mais la carte a répondu « ${reply} » : probablement pas appliquée.`,
     ),
   unconfirmed: both(
-    'Sent, without confirmation: the board did not publish the new state in time. Check the air conditioner in a few seconds.',
-    "Envoyée, sans confirmation : la carte n'a pas publié le nouvel état à temps. Vérifiez le climatiseur dans quelques secondes.",
+    'Sent, not confirmed yet: the board did not publish the new state in time. Check the air conditioner in a few seconds.',
+    "Envoyée, pas encore confirmée : la carte n'a pas publié le nouvel état à temps. Vérifiez le climatiseur dans quelques secondes.",
   ),
 };

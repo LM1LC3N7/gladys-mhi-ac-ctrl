@@ -49,6 +49,14 @@ export class FakeMqttClient extends EventEmitter {
     this.broker.onCommand?.(topic, String(payload), this);
   }
 
+  /** `broker.ping`: 'none' for a broker that is frozen. */
+  sendPing() {
+    this.pings = (this.pings ?? 0) + 1;
+    if (this.broker.ping !== 'none') {
+      queueMicrotask(() => this.emit('packetreceive', { cmd: 'pingresp' }));
+    }
+  }
+
   getLastMessageId() {
     return this.lastId;
   }

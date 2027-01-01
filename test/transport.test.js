@@ -8,11 +8,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import net from 'node:net';
 import tls from 'node:tls';
 import { createFakeGladys } from '@gladysassistant/integration-sdk/testing';
 import { MhiApp } from '../src/app.js';
 import { registerHandlers } from '../src/handlers.js';
-import { MAX_PACKET, connectBroker } from '../src/mqtt.js';
+import { MAX_PACKET, connectBroker, guardedStream } from '../src/mqtt.js';
 import { broker } from './helpers/broker.js';
 import { BASE, F, SELECTOR, createdDevice, memoryLogger, saltedStore } from './helpers/app.js';
 
@@ -145,6 +146,8 @@ test('transport: nobody listens on set/ (code 16 of MQTT 5): "not applied", at o
   const b = await started(t);
   const a = await launch(t, { port: b.port, devices: [createdDevice()] });
   await waitFor(() => b.subs.length > 0, 'subscribed');
+  b.publish(`${BASE}/Power`, 'On', { retain: true });
+  await waitFor(() => a.app.units.get(BASE).proof, 'read');
   const t0 = performance.now();
   const ack = await setPower(a, 0);
   assert.match(JSON.stringify(ack), /does not listen/);
@@ -235,6 +238,56 @@ test('transport: a 3.1.1 broker is used in 3.1.1, said in the status', async (t)
   );
   b.publish(`${BASE}/Troom`, '20', { retain: true });
   await waitFor(() => /MQTT 3\.1\.1/.test(a.status()), 'status');
+});
+
+test('transport: a connection given up is reset, in TLS too: nothing unsent leaves later', async (t) => {
+  const key = readFileSync(new URL('./fixtures/device.key', import.meta.url));
+  const cert = readFileSync(new URL('./fixtures/device.crt', import.meta.url));
+  for (const secure of [false, true]) {
+    let error;
+    let accepted = false;
+    const onSocket = (s) => {
+      accepted = true;
+      s.on('error', (err) => {
+        error = err;
+      });
+      s.resume();
+    };
+    const server = secure ? tls.createServer({ key, cert }, onSocket) : net.createServer(onSocket);
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise((resolve) => server.close(resolve)));
+    let opened = false;
+    const stream = guardedStream(
+      { host: '127.0.0.1', port: server.address().port, tls: secure, verifyCertificate: false },
+      {
+        onOpen: () => {
+          opened = true;
+        },
+      },
+    );
+    stream.on('error', () => {});
+    t.after(() => stream.destroy());
+    await waitFor(() => opened && accepted, 'open');
+    stream.write('x');
+    stream.destroy();
+    await waitFor(() => error, `reset, TLS ${secure}`);
+    assert.equal(error.code, 'ECONNRESET');
+  }
+});
+
+test('transport: a broker frozen: nothing leaves, and nothing arrives when it wakes up', async (t) => {
+  const b = await started(t);
+  const a = await launch(t, { port: b.port, devices: [createdDevice()] });
+  await waitFor(() => b.subs.length > 0, 'subscribed');
+  b.publish(`${BASE}/Power`, 'Off', { retain: true });
+  await waitFor(() => a.app.units.get(BASE).proof, 'read');
+  const [c] = b.conns;
+  c.sock.pause();
+  const ack = await setPower(a, 1);
+  assert.match(JSON.stringify(ack), /does not answer any more: not sent/);
+  c.sock.resume();
+  await sleep(300);
+  assert.deepEqual(b.commands, []);
 });
 
 test('transport: TLS with a self-signed certificate: nothing leaves unless allowed', async (t) => {

@@ -53,6 +53,10 @@ export const LIMITS = {
   payloadBytes: 128,
   /** Air conditioners followed at once. */
   units: 16,
+  /** Publications of one "off", on as many connections. */
+  offTries: 3,
+  /** Tries of a kept off while a board that connects has not subscribed yet. */
+  offBoardTries: 20,
   /** One topic prefix (the firmware has 100 characters for a whole topic). */
   prefix: 90,
 };
@@ -68,6 +72,8 @@ export const TIMINGS = {
   flushInterval: SECOND,
   /** A measurement (temperatures) is sent at most this often per feature. */
   measurementInterval: 10 * SECOND,
+  /** A value sent to Gladys later than this carries the date it was read. */
+  lateState: MINUTE,
   /** An unchanged value published again by the board is re-sent after this long. */
   stateHeartbeat: 30 * MINUTE,
   /** A new air conditioner or feature is published to Discovery after this pause. */
@@ -91,6 +97,32 @@ export const TIMINGS = {
    */
   commandAnswerBy: 3_500,
   commandConnectBy: 2_500,
+  /**
+   * "Off" on a dead connection. Without an acknowledgement after `offAck`, the
+   * connection is dropped and the off published again on a new one
+   * (LIMITS.offTries). An attempt to connect still without an answer after
+   * `offAttempt` is replaced, once; a failed one is made again after
+   * `offRetry` (`offRetryUnanswered` when the broker closed it without a word).
+   */
+  offAck: SECOND,
+  offAttempt: SECOND,
+  offRetry: 250,
+  offRetryUnanswered: SECOND,
+  /**
+   * An off not confirmed by then is kept this long, in memory only, for one
+   * send when the connection comes back; the broker is tried this often.
+   */
+  offKeep: 2 * MINUTE,
+  offKeptRetry: 2 * SECOND,
+  /**
+   * A board says `connected` a few ms before it subscribes: a kept off that
+   * nobody took (code 16) is tried again this often (LIMITS.offBoardTries).
+   */
+  offBoardRetry: 50,
+  /** The board answers a message (`cmd_received`) within this. */
+  replyWithin: 5 * SECOND,
+  /** Before any command but "off": the broker must answer a ping within this. */
+  brokerAnswer: 1_500,
   /** A command not seen applied may still show up: no "already so" meanwhile. */
   commandEcho: 15 * SECOND,
   /** How long the connection test listens. */

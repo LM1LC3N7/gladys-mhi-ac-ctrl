@@ -17,9 +17,14 @@ Handoff document: what is done, what was decided, what comes next.
   taken as a confirmation).
 - The order of the vanes (which of 1 to 4 is the highest) is not documented by
   the project: the labels are plain "Position n".
-- Code 16 ("no matching subscribers") of a real broker: checked with the broker
-  of the tests only. A broker that never sends it gives "sent, without
-  confirmation".
+- Brokers other than Mosquitto. With a real Mosquitto 2.1.4 and a simulated board,
+  checked on 2027-01-01: code 16 ("no matching subscribers"), code 135 (rights),
+  a broker restarted, frozen or behind a cut link, a dead connection. A broker
+  that never sends code 16 gives "sent, not confirmed yet".
+- `Troom` at -15.25 and 48.5 °C (its byte at 0x00 and 0xff) is taken as "not read";
+  the documentation gives 0 to 35 °C, but no real board confirmed it.
+- Left open: a scene "off" then "setpoint" with the broker down gives the kept off
+  up, since any newer command does.
 
 ## Decisions
 
@@ -51,22 +56,37 @@ Handoff document: what is done, what was decided, what comes next.
   `POWERON_WHEN_CHANGING_MODE` has no `set/Power`, the other one no `Mode Off`;
   each answers the wrong one with an error and changes nothing. No guess on the
   firmware can then make an off fail.
-- **Off is not kept nor sent again later** (an exception to the general rule on
-  protective commands; the brief of lot 34 says that an uncertain command is
-  never sent again by itself). The board gives no date of its changes: an off
-  leaving minutes later could stop a heating turned on again meanwhile with the
-  remote control. Instead, an off reconnects to the broker at once and says
-  clearly when it did not leave. To be confirmed by the reviewer.
+- **Off: tried again, then kept 2 minutes in memory.** Within the 3.5 s of the
+  command: a new connection every 250 ms, and a second publication on a new
+  connection when the first one is not acknowledged after 1 s (an off published
+  twice changes nothing). Then kept (never in /data, never after a restart) for one
+  send when the connection of Gladys or of the board comes back. The board gives no
+  date of its changes, and an off leaving late could stop a heating turned on
+  again with the remote control: hence 2 minutes at most, and the off given up on
+  any newer command and any live `Power`. A send that nobody took (code 16) does not
+  count as the one send: a board subscribes a little after it connects, and after
+  this integration when the broker restarts. Not kept: refused by the broker, or
+  answered "o.k." by the board (it has it).
+- **The failed off is in the status**: Gladys shows no text of the module for a
+  command (`DeviceCommandError.jsx` since 5.3.4, nothing before nor in scenes).
+- **Other commands: a ping first, the connection reset after.** A reset
+  (`resetAndDestroy`) takes back what has not reached the machine of the broker, but
+  a frozen Mosquitto still reads what its system had received, reset or not (checked
+  with 2.1.4). So the broker must answer a ping just before. What is left: a broker
+  that freezes between the two, and one that passes the message on late to a board
+  whose Wi-Fi comes back. Said in the docs.
 - **QoS 1**: the acknowledgement tells "the broker has it" from "lost", and MQTT 5
   says that nobody listens. mqtt.js would send an unacknowledged message again
   after a reconnection: it is taken out of its store (src/mqtt.js publishOnce,
   test/transport.test.js).
 - **A success is the state published back.** When the unit already is in the state
-  asked, the firmware publishes nothing: the acknowledgement of the broker is then
-  enough, unless an opposite command left less than 15 s before unconfirmed.
-- **`cmd_received` is not a success**: it says that the board understood, not that
-  the unit obeyed (and a valid setpoint has no reply). Only its errors are used,
-  in the message.
+  asked, the firmware publishes nothing: its "o.k." (`cmd_received`) is then needed,
+  unless an opposite command left less than 15 s before unconfirmed. The
+  acknowledgement of the broker alone is no success (a board without Wi-Fi). A valid
+  setpoint has no reply: sending the current one again is "not confirmed yet".
+- **Replies are matched in order**: `cmd_received` does not name the command. An off
+  gets one "o.k." and one error, the first wins; the reply to `set/Power` also tells
+  which kind of firmware it is.
 - **Setpoint**: refused outside 18 to 30 °C (the limits of the firmware), rounded
   to 0.5 °C.
 - **Fan**: four speeds on LOW, LOW_MID, MID_HIGH, HIGH, which keeps their order.

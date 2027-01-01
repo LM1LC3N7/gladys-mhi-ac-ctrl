@@ -9,6 +9,8 @@
 // TIMINGS.measurementInterval. On/off, modes, errors are never throttled, only
 // budgeted. The budget and the spacing run on the monotonic clock: a wall
 // clock set back or forward never stops nor hurries them.
+// A value that waited over TIMINGS.lateState (Gladys down) leaves with the date
+// it was read: shown, but no longer "now", so it starts no scene.
 // -----------------------------------------------------------------------------
 
 import { LIMITS, TIMINGS } from './constants.js';
@@ -17,17 +19,21 @@ export class StatePublisher {
   constructor({
     gladys,
     logger,
+    now = Date.now,
     monotonic = () => performance.now(),
     timers = globalThis,
     budget = LIMITS.statesPerMinute,
   }) {
     this.gladys = gladys;
     this.logger = logger;
+    this.now = now;
     this.monotonic = monotonic;
     this.timers = timers;
     this.budget = budget;
-    /** featureId -> { state | text, created_at? } */
+    /** featureId -> { value: { state | text, created_at? }, at (monotonic) } */
     this.pending = new Map();
+    /** The same, for the batch being sent. */
+    this.sending = new Map();
     /** featureId -> monotonic time of the last send */
     this.lastSent = new Map();
     /** monotonic send times of the last minute */
@@ -65,7 +71,7 @@ export class StatePublisher {
 
   /** The value of a feature to send; `throttle`: a measurement, spaced. */
   push(featureId, value, { throttle = false } = {}) {
-    this.pending.set(featureId, value);
+    this.pending.set(featureId, { value, at: this.monotonic() });
     if (throttle) {
       this.throttled.add(featureId);
     } else {
@@ -73,19 +79,21 @@ export class StatePublisher {
     }
   }
 
+  /** A value no longer known to be true: true when it had not reached Gladys for sure. */
+  drop(featureId) {
+    const waited = this.pending.delete(featureId);
+    return this.sending.delete(featureId) || waited;
+  }
+
   /** Forget a device (deleted): its pending values are dropped. */
   forget(deviceId) {
-    for (const map of [this.pending, this.lastSent]) {
+    for (const map of [this.pending, this.sending, this.lastSent]) {
       for (const key of map.keys()) {
         if (key.startsWith(`${deviceId}:`)) {
           map.delete(key);
         }
       }
     }
-  }
-
-  clear() {
-    this.pending.clear();
   }
 
   flush() {
@@ -105,7 +113,7 @@ export class StatePublisher {
       return 0;
     }
     const batch = [];
-    for (const [featureId, value] of this.pending) {
+    for (const [featureId, entry] of this.pending) {
       if (room <= 0) {
         break;
       }
@@ -118,7 +126,14 @@ export class StatePublisher {
         continue;
       }
       this.pending.delete(featureId);
-      batch.push({ device_feature_external_id: featureId, ...value });
+      this.sending.set(featureId, entry);
+      const age = now - entry.at;
+      const late = age > TIMINGS.lateState && entry.value.created_at === undefined;
+      batch.push({
+        device_feature_external_id: featureId,
+        ...entry.value,
+        ...(late ? { created_at: new Date(this.now() - age).toISOString() } : {}),
+      });
       room -= 1;
     }
     if (batch.length === 0) {
@@ -141,20 +156,21 @@ export class StatePublisher {
     } catch (err) {
       // Every state of the batch counts in the budget (Gladys may have taken
       // some), and the values are kept for the next round unless a newer one
-      // arrived meanwhile.
+      // arrived, or they were dropped, meanwhile.
       for (let i = 0; i < batch.length; i += 1) {
         this.window.push(now);
       }
-      for (const entry of batch) {
-        const { device_feature_external_id: id, ...value } = entry;
+      for (const [id, entry] of this.sending) {
         if (!this.pending.has(id)) {
-          this.pending.set(id, value);
+          this.pending.set(id, entry);
         }
       }
       // Gladys down or refusing: the next try waits 5 s, doubling to 30 s.
       this.backoff = Math.min(Math.max(this.backoff * 2, 5000), 30_000);
       this.retryAt = now + this.backoff;
       throw err;
+    } finally {
+      this.sending.clear();
     }
   }
 }

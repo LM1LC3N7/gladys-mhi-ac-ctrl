@@ -31,7 +31,8 @@ documentation du projet, et pensez à la garantie de votre climatiseur.
    par Gladys.
 2. Une carte MHI-AC-Ctrl qui marche, avec l'adresse de ce broker dans son
    micrologiciel (`MQTT_SERVER`). Les textes des sujets et des valeurs doivent
-   être ceux d'origine (`MHI-AC-Ctrl.h` non modifié). Le portage ESPHome utilise
+   être ceux d'origine (`MHI-AC-Ctrl.h` non modifié, et les préfixes
+   `set/` et `OpData/` de `support.h`). Le portage ESPHome utilise
    d'autres sujets : il n'est pas pris en charge.
 
 ## Réglages
@@ -73,36 +74,69 @@ n'apparaissent que si la carte les publie (les premiers demandent l'option
 **Code d'erreur** : « Aucune erreur », ou le numéro donné par la carte. Selon
 le projet, l'erreur 1 apparaît quand la carte n'a pas parlé au climatiseur
 pendant 2 minutes (Wi-Fi ou broker perdu, par exemple) : le climatiseur s'arrête
-alors de lui-même. Pour les autres numéros, voyez la notice de votre appareil.
+alors de lui-même, sauf si le micrologiciel a l'option `CONTINUE_WITHOUT_MQTT`. Pour les autres numéros, voyez la notice de votre appareil.
 
 ## Commandes
 
 Sans l'option **Autoriser les commandes**, Gladys n'envoie rien, **sauf
-l'arrêt** (les cas où il ne part pas sont listés plus bas).
+l'arrêt**.
 
-- Chaque commande part **une seule fois**. Elle n'est jamais renvoyée toute
-  seule, ni au démarrage, ni après une reconnexion.
-- Elle est réussie quand la carte publie le nouvel état (ou, si le climatiseur
-  était déjà dans cet état, quand le broker a pris le message). Sinon, le message
-  d'erreur dit si elle est partie : « non envoyée », « non appliquée » (la carte
-  n'écoute pas) ou « envoyée, sans confirmation ». Dans ce dernier cas,
-  regardez le climatiseur.
+- Une commande est réussie quand la carte publie le nouvel état. Si le
+  climatiseur était déjà dans cet état, la carte ne publie rien : sa réponse
+  « o.k. » vaut alors réussite. Que le broker ait pris le message ne suffit pas :
+  sans nouvelle de la carte après 3,5 secondes, la commande est « envoyée, pas
+  encore confirmée ». La consigne n'a pas de réponse : renvoyer celle qui est
+  déjà réglée n'est jamais confirmé.
 - L'état affiché vient toujours de la carte, pas de la commande.
-- **L'arrêt** part même si la carte est annoncée hors ligne, et relance tout
-  de suite la connexion au broker si elle est coupée. Il ne part pas si le
-  broker reste injoignable, s'il a refusé vos identifiants, si la configuration
-  n'est pas lue ou pas valide, ou si le préfixe n'est plus configuré. Il n'est
-  **pas gardé pour plus tard** : Gladys dit « non envoyée », à vous de
-  recommencer.
+- Une commande autre que l'arrêt part **une seule fois**, et seulement si le
+  broker répond à ce moment-là. Elle n'est jamais renvoyée toute seule. Si le
+  broker n'en accuse pas réception, l'intégration coupe la connexion pour qu'elle
+  ne parte pas plus tard.
 - Une consigne hors de 18 à 30 °C est refusée. Le climatiseur ne connaît que
   les degrés entiers : 20,5 °C devient 21 °C (sauf avec l'option
   `ENHANCED_RESOLUTION` du micrologiciel, voir sa documentation).
 - **Micrologiciel réglé avec `POWERON_WHEN_CHANGING_MODE`** : choisir un mode
   **allume** le climatiseur. Gladys l'allume alors avec le dernier mode vu ; si
-  elle n'en a vu aucun depuis son démarrage, elle vous demande de choisir un
-  mode. Sans cette option, changer de mode n'allume pas.
+  elle n'en a vu aucun depuis le retour de la connexion au broker ou de la
+  carte, elle vous demande de choisir un mode. Sans cette option, changer de mode
+  n'allume pas.
 - **« Tout éteindre »** : selon ce qui l'expose (assistant vocal, HomeKit…), un
   « éteins tout » peut atteindre le climatiseur, même sans l'option.
+
+### L'arrêt
+
+L'arrêt part même si la carte est annoncée hors ligne. Si la connexion au broker
+est coupée ou morte, l'intégration se reconnecte et le renvoie pendant les
+3,5 secondes de la commande.
+
+S'il n'est toujours pas confirmé, l'arrêt est gardé en mémoire **2 minutes au
+plus**, et envoyé **encore une fois** si la connexion (de Gladys ou de la carte)
+revient. Il est abandonné dès que vous envoyez une autre commande à ce
+climatiseur, dès que la carte dit en direct qu'il est allumé ou éteint, et au
+redémarrage de l'intégration. Ensuite, à vous de recommencer.
+
+L'arrêt ne part pas si le broker reste injoignable, s'il a refusé vos
+identifiants ou le message, s'il a fermé deux fois la connexion sans répondre
+(nouvel essai plus tard), si la configuration n'est pas encore lue ou pas
+valide, ou si le préfixe n'est plus configuré.
+
+### Ce que Gladys montre quand une commande échoue
+
+Gladys n'affiche pas la raison donnée par l'intégration : elle est seulement
+dans les journaux de l'intégration.
+
+- **Tableau de bord, Gladys 5.3.4 ou plus** : « La commande envoyée à « … » a
+  échoué. L'appareil est peut-être injoignable », le même texte que la commande
+  soit non envoyée, non appliquée, ou envoyée et pas encore confirmée. Le bouton
+  revient au dernier état connu.
+- **Tableau de bord, Gladys 5.1.0 à 5.3.3** : aucun message, et le bouton reste
+  sur ce que vous avez demandé, même si rien ne s'est passé.
+- **Scène, assistant vocal, HomeKit** : rien.
+
+Un arrêt qui n'a pas abouti est donc aussi écrit au début du **statut de
+l'intégration** (sa page dans Gladys) : « ARRÊT NON ENVOYÉ à… » ou « ARRÊT NON
+CONFIRMÉ… », jusqu'à ce que le climatiseur soit vu éteint ou obéisse à une autre
+commande.
 
 ## Valeurs actuelles ou anciennes ?
 
@@ -114,7 +148,8 @@ statut dit « En attente de la prochaine valeur » et rien d'ancien n'est
 affiché comme actuel. Cela peut durer si la température ne bouge pas.
 
 Ensuite, les dernières valeurs du broker sont reprises **sans déclencher de
-scène**, puisque leur changement a eu lieu avant. Les valeurs facultatives
+scène**, puisque leur changement a eu lieu avant (sauf le code d'erreur : un
+texte n'a pas de date dans Gladys, une scène peut donc démarrer). Les valeurs facultatives
 (volets gauche/droite, température extérieure, sonde) attendent leur prochain
 changement.
 
@@ -129,11 +164,22 @@ dernières valeurs restent visibles, avec leur date.
   carte est raccordée, et que les fonctions ECO, silence et nuit ne sont pas
   visibles.
 - Si la carte reste connectée mais ne lit plus le climatiseur (câble), rien ne
-  le dit : les valeurs cessent simplement de changer.
+  le dit : les valeurs cessent simplement de changer, et la carte répond encore
+  « o.k. ». Un arrêt peut alors être dit réussi sur un climatiseur allumé.
+- **Mode passif** des micrologiciels récents : la carte répond « o.k. » mais
+  n'applique aucune commande, arrêt compris.
+- **Une commande dite non confirmée peut encore s'appliquer plus tard.** Couper
+  la connexion reprend ce qui n'a pas atteint le broker. Ce que le broker, ou la
+  machine où il tourne, a déjà reçu ne peut pas être repris : un broker qui se
+  fige à cet instant précis, ou une carte dont le Wi-Fi revient, peut le
+  transmettre ensuite. Regardez le climatiseur avant de le laisser.
+- Sans broker pendant 2 minutes, la carte laisse le climatiseur s'arrêter de
+  lui-même, sauf avec l'option `CONTINUE_WITHOUT_MQTT` du micrologiciel : il
+  continue alors.
 - Un pont entre deux brokers peut faire passer d'anciennes valeurs pour
   nouvelles : connectez Gladys au broker où publie la carte.
 - Avec un broker qui ne parle que MQTT 3.1.1, Gladys ne peut pas savoir qu'une
-  carte n'écoute pas : la commande est alors « envoyée, sans confirmation ».
+  carte n'écoute pas : la commande est alors « envoyée, pas encore confirmée ».
 - Pas de 3D auto, de mode passif, d'envoi de la température de la pièce, de
   données de fonctionnement ni d'énergie dans cette version. L'énergie publiée
   par la carte repart de zéro à chaque allumage.

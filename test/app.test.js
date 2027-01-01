@@ -270,6 +270,66 @@ test('nothing is published on the broker without a command, whatever happens', a
   assert.deepEqual(sentCommands(mqtt), []);
 });
 
+test('a topic erased from the broker (an empty live message) proves nothing', async () => {
+  for (const retain of [false, true]) {
+    const { gladys, mqtt, clock, app } = await setup();
+    deliver(mqtt.last, { ...VALUES, connected: '0' }, { retain: true });
+    deliver(mqtt.last, { Troom: '', Power: '', connected: '' }, { retain });
+    await clock.advance(MINUTE);
+    assert.equal(gladys.fake.states.length, 0);
+    assert.equal(gladys.fake.connectionStatus.connected, false);
+    assert.equal(badge(gladys), 'unreachable');
+    assert.equal(app.units.get(BASE).announced, false);
+  }
+  // Nor is the unit heard at all by such a message.
+  const { mqtt, app } = await setup();
+  deliver(mqtt.last, { Power: '' }, { retain: true });
+  assert.equal(app.units.get(BASE).heard, false);
+});
+
+test('Gladys down, then the board gone: its waiting values are given up', async () => {
+  const { gladys, mqtt, clock } = await setup();
+  deliver(mqtt.last);
+  await clock.advance(2 * SECOND);
+  const publish = gladys.publishChangedStates;
+  gladys.publishChangedStates = () => Promise.reject(new Error('503'));
+  deliver(mqtt.last, { Power: 'Off' });
+  await clock.advance(20 * SECOND);
+  deliver(mqtt.last, { connected: '0' });
+  gladys.publishChangedStates = publish;
+  const count = gladys.fake.states.length;
+  await clock.advance(3 * HOUR);
+  assert.equal(gladys.fake.states.length, count);
+  // What Gladys has is then unknown: the value is sent again once proven.
+  deliver(mqtt.last, { ...VALUES, Power: 'Off', Troom: '20.25' }, { retain: true });
+  deliver(mqtt.last, { Troom: '20.50' });
+  await clock.advance(5 * SECOND);
+  assert.equal(last(gladys, 'binary'), 0);
+});
+
+test('Gladys down for hours, the board still there: late values carry their date', async () => {
+  const { gladys, mqtt, clock } = await setup();
+  const publish = gladys.publishChangedStates;
+  gladys.publishChangedStates = () => Promise.reject(new Error('503'));
+  const read = clock.now();
+  deliver(mqtt.last, { Power: 'Off' });
+  await clock.advance(3 * HOUR);
+  gladys.publishChangedStates = publish;
+  deliver(mqtt.last, { Mode: 'Cool' });
+  await clock.advance(MINUTE);
+  const [power] = statesOf(gladys, F('binary'));
+  assert.ok(Math.abs(Date.parse(power.created_at) - read) < SECOND, power.created_at);
+  assert.equal(statesOf(gladys, F('mode'))[0].created_at, undefined, 'this one is new');
+});
+
+test('values waiting when the configuration changes do not reach Gladys', async () => {
+  const { gladys, mqtt, clock } = await setup();
+  deliver(mqtt.last, { Power: 'On' });
+  await gladys.fake.configUpdated({ ...CONFIG, broker_url: '192.168.1.21' });
+  await clock.advance(MINUTE);
+  assert.equal(gladys.fake.states.length, 0);
+});
+
 // --- The broker ----------------------------------------------------------------------------
 
 test('refused credentials: stopped for good, marked in /data, never sent again', async () => {

@@ -21,8 +21,8 @@
         "fr": "Vos climatiseurs avec une carte MHI-AC-Ctrl"
       },
       "description": {
-        "en": "For Mitsubishi Heavy Industries air conditioners in which an MHI-AC-Ctrl board (a free, do-it-yourself ESP8266 project) is already fitted. With the official WF-RAC Wi-Fi adapter (Smart M-Air app), use the \"Mitsubishi Heavy WF-RAC\" integration instead. You need your own MQTT broker, the one set in the firmware of the board: type its address below, then the topic prefix of each board. The integration contacts only this broker. Gladys changes nothing unless you allow the commands below; only \"off\" always works. Never tested with a real air conditioner. The board is not a Mitsubishi Heavy Industries product. Unofficial, not affiliated with that company nor with the MHI-AC-Ctrl project.",
-        "fr": "Pour les climatiseurs Mitsubishi Heavy Industries où une carte MHI-AC-Ctrl (projet libre à base d'ESP8266, à faire soi-même) est déjà installée. Avec l'adaptateur Wi-Fi officiel WF-RAC (application Smart M-Air), utilisez plutôt l'intégration « Mitsubishi Heavy WF-RAC ». Il vous faut votre propre broker MQTT, celui réglé dans le micrologiciel de la carte : saisissez son adresse ci-dessous, puis le préfixe des sujets de chaque carte. L'intégration ne contacte que ce broker. Gladys ne change rien sans votre accord ci-dessous ; seul l'arrêt marche toujours. Jamais testé avec un vrai climatiseur. La carte n'est pas un produit Mitsubishi Heavy Industries. Non officiel, sans lien avec cette société ni avec le projet MHI-AC-Ctrl."
+        "en": "For Mitsubishi Heavy Industries air conditioners in which an MHI-AC-Ctrl board (a free, do-it-yourself ESP8266 project) is already fitted. With the official WF-RAC Wi-Fi adapter (Smart M-Air app), use the \"Mitsubishi Heavy WF-RAC\" integration instead. You need your own MQTT broker, the one set in the firmware of the board: type its address below, then the topic prefix of each board. The integration contacts only this broker. Gladys sends no command unless you allow them below, except \"off\" (see the guide for the cases where it can not leave). Never tested with a real air conditioner. The board is not a Mitsubishi Heavy Industries product. Unofficial, not affiliated with that company nor with the MHI-AC-Ctrl project.",
+        "fr": "Pour les climatiseurs Mitsubishi Heavy Industries où une carte MHI-AC-Ctrl (projet libre à base d'ESP8266, à faire soi-même) est déjà installée. Avec l'adaptateur Wi-Fi officiel WF-RAC (application Smart M-Air), utilisez plutôt l'intégration « Mitsubishi Heavy WF-RAC ». Il vous faut votre propre broker MQTT, celui réglé dans le micrologiciel de la carte : saisissez son adresse ci-dessous, puis le préfixe des sujets de chaque carte. L'intégration ne contacte que ce broker. Gladys n'envoie aucune commande sans votre accord ci-dessous, sauf l'arrêt (le guide dit quand il ne peut pas partir). Jamais testé avec un vrai climatiseur. La carte n'est pas un produit Mitsubishi Heavy Industries. Non officiel, sans lien avec cette société ni avec le projet MHI-AC-Ctrl."
       },
       "links": [
         {
@@ -131,8 +131,8 @@
         "fr": "Autoriser les commandes"
       },
       "description": {
-        "en": "Off by default. On: Gladys can turn the air conditioners on, and change their mode, setpoint (18 to 30 °C), fan and vanes. Turning off works even without this option.",
-        "fr": "Désactivé par défaut. Activé : Gladys peut allumer les climatiseurs et changer leur mode, leur consigne (18 à 30 °C), leur ventilation et leurs volets. L'arrêt marche même sans cette option."
+        "en": "Off by default. On: Gladys can turn the air conditioners on, and change their mode, setpoint (18 to 30 °C), fan and vanes. Off is sent even without this option.",
+        "fr": "Désactivé par défaut. Activé : Gladys peut allumer les climatiseurs et changer leur mode, leur consigne (18 à 30 °C), leur ventilation et leurs volets. L'arrêt est envoyé même sans cette option."
       },
       "required": false,
       "default": false

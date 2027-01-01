@@ -14,6 +14,9 @@
 //     connection is not even cut. A broker without MQTT 5 is used in 3.1.1
 //     (src/app.js says so in the status); the guard still applies.
 // The size: a value of the board is a few bytes; 64 KB leaves room for the topic and the headers.
+// A connection dropped from here is RESET, not closed: a plain close still
+// hands the kernel's unsent bytes to the broker, so a command already answered
+// "not confirmed" would be applied when a cut link comes back.
 // The client reconnects by itself while the broker is unreachable; a
 // refusal of the credentials stops it (src/app.js, no next try).
 // -----------------------------------------------------------------------------
@@ -120,14 +123,14 @@ function guardError(message) {
  * its certificate accepted (only then may the credentials leave).
  */
 export function guardedStream(config, { onOpen } = {}) {
-  const options = { host: config.host, port: config.port };
+  const tcp = net.connect({ host: config.host, port: config.port });
   const socket = config.tls
     ? tls.connect({
-        ...options,
+        socket: tcp,
         rejectUnauthorized: config.verifyCertificate,
         ...(isIP(config.host) === 0 ? { servername: config.host } : {}),
       })
-    : net.connect(options);
+    : tcp;
   socket.once(config.tls ? 'secureConnect' : 'connect', () => onOpen?.());
   const guard = new PacketGuard();
   socket.pipe(guard);
@@ -143,6 +146,13 @@ export function guardedStream(config, { onOpen } = {}) {
       callback();
     },
     destroy(err, callback) {
+      // The TCP socket itself, under TLS too: nothing written and not yet
+      // taken by the broker may leave after this.
+      if (tcp.connecting) {
+        tcp.destroy();
+      } else {
+        tcp.resetAndDestroy();
+      }
       socket.destroy();
       guard.destroy();
       callback(err);
@@ -155,7 +165,9 @@ export function guardedStream(config, { onOpen } = {}) {
   });
   guard.on('end', () => stream.push(null));
   guard.on('error', (err) => stream.destroy(err));
-  socket.on('error', (err) => stream.destroy(err));
+  for (const end of new Set([tcp, socket])) {
+    end.on('error', (err) => stream.destroy(err));
+  }
   socket.on('close', () => stream.destroy());
   return stream;
 }
@@ -196,6 +208,26 @@ export function connectBroker(
 }
 
 /**
+ * Whether the broker answers now: a PINGREQ, its PINGRESP within `ms`. What was
+ * written to a broker that is frozen, or behind a dead link, can not be taken
+ * back for sure: the machine of the broker may already hold it.
+ */
+export function brokerAnswers(client, ms, timers = globalThis) {
+  const { promise, resolve } = Promise.withResolvers();
+  const onReceive = (packet) => packet?.cmd === 'pingresp' && resolve(true);
+  const onClose = () => resolve(false);
+  const timer = timers.setTimeout(onClose, ms);
+  client.on('packetreceive', onReceive);
+  client.on('close', onClose);
+  client.sendPing();
+  return promise.finally(() => {
+    timers.clearTimeout(timer);
+    client.removeListener('packetreceive', onReceive);
+    client.removeListener('close', onClose);
+  });
+}
+
+/**
  * One command, published once: QoS 1, so that the broker says it has it (and,
  * in MQTT 5, that nobody listens), never retained (the board would get it
  * again at each of its connections). mqtt.js sends an unacknowledged QoS 1
@@ -207,8 +239,13 @@ export function connectBroker(
  *   { lost: true }  the connection closed before its answer: it may have left;
  *   { lost: false } it never left;
  *   { cancelled: true }.
+ * `lose`: the caller drops the connection itself (its listeners are gone).
  */
 export function publishOnce(client, topic, payload) {
+  if (!client.connected) {
+    // mqtt.js would queue it, and send it with the next connection.
+    return { done: Promise.resolve({ lost: false }), cancel: () => {}, lose: () => {} };
+  }
   const { promise, resolve } = Promise.withResolvers();
   let left = false;
   let id;
@@ -247,7 +284,7 @@ export function publishOnce(client, topic, payload) {
     id = client.getLastMessageId();
     finish({ lost: false });
   }
-  return { done: promise, cancel: () => finish({ cancelled: true }) };
+  return { done: promise, cancel: () => finish({ cancelled: true }), lose: onClose };
 }
 
 /** A readable reason for a connection error (never the password). */

@@ -22,14 +22,22 @@
 // Commands (src/aircon.js commandOf):
 //   - only from a click or a scene: nothing is published at the start, at a
 //     reconnection, by the test button or after a failure;
-//   - published once, never again by themselves (src/mqtt.js publishOnce);
-//   - a success is the new state published back by the board; otherwise the
-//     answer says "not sent", "not applied" or "sent, without confirmation".
-//     The state Gladys shows always comes from the board;
-//   - "off" needs neither the option, nor a board said to be online, nor
-//     /data, and connects to the broker again if needed. It is not kept for
-//     later: an "off" leaving minutes after the click could stop a heating
-//     turned on again meanwhile (TODO.md "Decisions").
+//   - published once, never again by themselves (src/mqtt.js publishOnce),
+//     except "off" below, and only to a broker that has just answered a ping.
+//     Without its acknowledgement in time, the connection is reset: a command
+//     answered "not confirmed" must not leave later from a buffer;
+//   - a success is the new state published back by the board; for a unit already
+//     in that state (the board then publishes nothing), its "o.k.". The
+//     acknowledgement of the broker alone never is one. The state Gladys shows
+//     always comes from the board.
+// "Off" (turnOff) needs neither the option, nor a board said to be online, nor
+// /data. Within the time of the command it connects again as often as needed,
+// and is published again on a new connection when the first one is dead. Still
+// not confirmed, it is kept in memory only, TIMINGS.offKeep at most, for one
+// send when the connection (ours, or the one of the board) comes back; any newer
+// command or any `Power` received live since cancels it: an off leaving late
+// could stop a heating turned on again meanwhile. The status of the integration
+// says which off did not succeed: Gladys does not show the error of a command.
 //
 // Failures of the broker:
 //   - credentials refused: the client stops for good, marked in /data; other
@@ -46,7 +54,9 @@ import { DEVICE_TRANSPORTS, createLogger } from '@gladysassistant/integration-sd
 import {
   CONNECTED,
   CORE_KEYS,
+  KEYS,
   MEASUREMENTS,
+  REPLIES,
   REPLY,
   TOPICS,
   VERSION,
@@ -60,10 +70,17 @@ import {
   published,
 } from './aircon.js';
 import { connectionKey, credentialsKey, normalizeConfig } from './config.js';
-import { DEVICE_TYPE, FEATURES, SETPOINT, TIMINGS } from './constants.js';
+import { DEVICE_TYPE, FEATURES, LIMITS, SETPOINT, TIMINGS } from './constants.js';
 import { ERRORS, T, TEST, age, word } from './i18n.js';
 import { refusedMark, sameMark } from './identity.js';
-import { connectBroker, errorReason, isProtocolRefusal, isRefusal, publishOnce } from './mqtt.js';
+import {
+  brokerAnswers,
+  connectBroker,
+  errorReason,
+  isProtocolRefusal,
+  isRefusal,
+  publishOnce,
+} from './mqtt.js';
 import { StatePublisher } from './publisher.js';
 import { fileStore, normalizeMemory, serializeMemory, unansweredWait } from './store.js';
 
@@ -101,8 +118,13 @@ export class MhiApp {
     this.client = null;
     /** A connection attempt is under way (between its start and its end). */
     this.attempting = false;
+    /** Since when (monotonic), and whether an "off" may still replace it. */
+    this.attemptAt = 0;
+    this.replaceable = false;
     /** Called when the broker is connected and subscribed to: an "off" waiting. */
     this.connectWaiters = new Set();
+    /** base topic -> the last "off" not known to be done (newOff). Memory only. */
+    this.offs = new Map();
     this.generation = 0;
     this.started = false;
     this.stopped = false;
@@ -125,7 +147,7 @@ export class MhiApp {
     this.timersById = {};
     this.warned = new Set();
     this.lastTest = undefined;
-    this.publisher = new StatePublisher({ gladys, logger, monotonic, timers });
+    this.publisher = new StatePublisher({ gladys, logger, now, monotonic, timers });
   }
 
   newUnit(base) {
@@ -143,14 +165,21 @@ export class MhiApp {
       /** Optional features ever published (kept: they build the device). */
       seen: new Set(),
       version: undefined,
-      /** `Mode` is "Off": a firmware built with POWERON_WHEN_CHANGING_MODE, unit off. */
-      modeOff: false,
+      /**
+       * A firmware built with POWERON_WHEN_CHANGING_MODE: its `Mode` was "Off", or
+       * it does not know `set/Power` (each off asks it).
+       */
+      byMode: false,
       /** The last mode read live: what "on" asks such a firmware for. */
       lastMode: undefined,
       /** The commands being waited for: feature key -> waiter. */
       waiting: new Map(),
       /** feature key -> { value, at (monotonic), confirmed }: the last command that left. */
       sent: new Map(),
+      /** How many "off" were asked for. */
+      offsAsked: 0,
+      /** The messages `cmd_received` will answer to, in order: { waiter, topic, until }. */
+      replies: [],
     };
   }
 
@@ -369,11 +398,14 @@ export class MhiApp {
     this.units = new Map(this.config.bases.map((base) => [base, this.newUnit(base)]));
     this.publishedDevices = undefined;
     this.transports.clear();
-    // What was still waiting never reached Gladys.
-    for (const id of this.publisher.pending.keys()) {
-      this.known.delete(id);
+    for (const id of [...this.publisher.pending.keys(), ...this.publisher.sending.keys()]) {
+      this.dropPending(id);
     }
-    this.publisher.clear();
+    for (const base of this.offs.keys()) {
+      if (!this.units.has(base)) {
+        this.forgetOff(base);
+      }
+    }
     this.refreshCreated();
     this.publisher.start();
     this.ticking = this.timers.setInterval(() => this.tick(), TIMINGS.tick);
@@ -383,6 +415,7 @@ export class MhiApp {
       await this.setStatus(false, T.problem(this.config.problem));
       return;
     }
+    this.chase();
     await this.openMemory();
     if (generation !== this.generation) {
       return;
@@ -425,8 +458,11 @@ export class MhiApp {
     }
   }
 
-  /** A new client. Never waits for Gladys: an "off" may be waiting for it. */
-  connectNow() {
+  /**
+   * A new client. Never waits for Gladys: an "off" may be waiting for it.
+   * `quiet`: one of the many tries of an off, the status stays as it is.
+   */
+  connectNow({ quiet = false } = {}) {
     if (this.stopped) {
       return;
     }
@@ -434,7 +470,9 @@ export class MhiApp {
     this.timers.clearTimeout(this.timersById.pause);
     this.timersById.pause = undefined;
     const generation = this.generation;
-    this.setStatus(false, T.connecting);
+    if (!quiet) {
+      this.setStatus(false, T.connecting);
+    }
     // A CONNECT left without CONNACK, armed once the transport opened (only
     // then may the credentials have left), cleared by a CONNACK.
     const UNANSWERED = 'the broker closed the connection without answering';
@@ -443,6 +481,7 @@ export class MhiApp {
     const hooks = {
       onAttempt: () => {
         this.attempting = true;
+        this.attemptAt = this.monotonic();
         pending = undefined;
         opened = false;
       },
@@ -524,7 +563,8 @@ export class MhiApp {
         return;
       }
       this.attempting = false;
-      if (!this.wasConnected) {
+      // The quick tries of an off say nothing about a broker down for the night.
+      if (!this.wasConnected && !this.offWanted()) {
         this.failedAttempts += 1;
         if (this.failedAttempts >= RECONNECT_SLOW_AFTER && client.options) {
           fastPeriod ??= client.options.reconnectPeriod;
@@ -538,23 +578,100 @@ export class MhiApp {
         this.onUnanswered(reason).catch((e) => this.logger.error(`Unanswered: ${e.message}`));
         return;
       }
-      if (this.wasConnected) {
-        this.wasConnected = false;
-        this.timers.clearTimeout(this.timersById.noData);
-        this.timersById.noData = undefined;
-        // What happens to the air conditioners is no longer known.
-        for (const unit of this.units.values()) {
-          unit.heard = false;
-          unit.announced = undefined;
-          this.forgetValues(unit);
-        }
-        this.publishAllTransports().catch(() => {});
-        this.setStatus(
-          false,
-          this.lastError ? T.unreachable(this.lastError, age(this.retryPeriod)) : T.lost,
-        );
-      }
+      this.connectionOver();
+      this.chaseSoon();
     });
+  }
+
+  /** The connection is over: what happens to the air conditioners is no longer known. */
+  connectionOver() {
+    if (!this.wasConnected) {
+      return;
+    }
+    this.wasConnected = false;
+    this.timers.clearTimeout(this.timersById.noData);
+    this.timersById.noData = undefined;
+    for (const unit of this.units.values()) {
+      unit.heard = false;
+      unit.announced = undefined;
+      this.forgetValues(unit);
+    }
+    this.publishAllTransports().catch(() => {});
+    this.setStatus(
+      false,
+      this.lastError ? T.unreachable(this.lastError, age(this.retryPeriod)) : T.lost,
+    );
+  }
+
+  /**
+   * The broker did not acknowledge a command in time: the connection is reset
+   * (src/mqtt.js), so that what the system still holds never leaves, and
+   * another one is made.
+   */
+  cutConnection() {
+    this.logger.warn('No acknowledgement from the MQTT broker: the connection is made again');
+    this.endClient();
+    this.connectionOver();
+    this.connectNow({ quiet: true });
+  }
+
+  // --- The connection an "off" waits for -------------------------------------------
+
+  /** An off waits for the connection: within its command, or kept. */
+  offWanted() {
+    return this.connectWaiters.size > 0 || [...this.offs.values()].some((off) => off.kept);
+  }
+
+  /** After a failed attempt: the next one, sooner than the usual pace. */
+  chaseSoon({ unanswered = false } = {}) {
+    if (this.connectWaiters.size > 0) {
+      const delay = unanswered ? TIMINGS.offRetryUnanswered : TIMINGS.offRetry;
+      this.later('chase', delay, () => this.chase());
+    } else if (this.offWanted() && !unanswered) {
+      this.later('chase', TIMINGS.offKeptRetry, () => this.chase());
+    }
+  }
+
+  /**
+   * An attempt now, unless one is under way: that one is replaced, once, when
+   * it has had no answer for TIMINGS.offAttempt (packets lost, a broker frozen).
+   * Neither refused credentials nor the pause are overridden here.
+   */
+  chase() {
+    const now = this.monotonic();
+    if (
+      !this.offWanted() ||
+      this.client?.connected ||
+      this.stopped ||
+      this.config.problem ||
+      this.credKey === this.refusedKey ||
+      this.pauseDue > now
+    ) {
+      return;
+    }
+    if (this.attempting) {
+      const left = this.attemptAt + TIMINGS.offAttempt - now;
+      if (!this.replaceable) {
+        return;
+      }
+      if (left > 0) {
+        this.later('chase', left, () => this.chase());
+        return;
+      }
+      this.replaceable = false;
+    }
+    this.connectNow({ quiet: true });
+    if (this.replaceable) {
+      this.later('chase', TIMINGS.offAttempt, () => this.chase());
+    }
+  }
+
+  /** The offs waiting for the connection: made (true), or not to be expected (false). */
+  settleWaiters(connected) {
+    for (const resolve of this.connectWaiters) {
+      resolve(connected);
+    }
+    this.connectWaiters.clear();
   }
 
   /**
@@ -564,7 +681,13 @@ export class MhiApp {
    */
   async onUnanswered(reason) {
     this.lastError = reason;
-    this.unanswered += 1;
+    // The quick tries of an off do not count: a proxy in front of a broker that
+    // starts again would end in the pause.
+    const quick = this.connectWaiters.size > 0 && this.pauseDue <= this.monotonic();
+    if (!quick) {
+      this.unanswered += 1;
+    }
+    this.chaseSoon({ unanswered: true });
     this.warnOnce(`broker:${reason}`, `MQTT broker: ${reason}`);
     if (!this.hasCredentials() || this.unanswered < 2) {
       await this.setStatus(false, T.unreachable(reason, age(this.retryPeriod)));
@@ -578,6 +701,7 @@ export class MhiApp {
       this.memory.pause = { failures, until: this.now() + wait };
     }
     this.pauseDue = this.monotonic() + wait;
+    this.settleWaiters(false);
     this.later('pause', wait, () => this.connectNow());
     await Promise.all([this.setStatus(false, T.unanswered(age(wait))), this.saveMemory()]);
   }
@@ -601,6 +725,7 @@ export class MhiApp {
     this.timers.clearTimeout(this.timersById.pause);
     this.refusedKey = this.credKey;
     this.pauseDue = 0;
+    this.settleWaiters(false);
     if (this.memory) {
       this.memory.refused = refusedMark(this.memory.salt, this.credKey);
       this.memory.pause = { failures: 0, until: 0 };
@@ -634,21 +759,28 @@ export class MhiApp {
     if (final) {
       this.stopped = true;
       this.timers.clearTimeout(this.memoryTimer);
+      for (const off of this.offs.values()) {
+        this.timers.clearTimeout(off.timer);
+      }
+      this.offs.clear();
+      this.settleWaiters(false);
     }
   }
 
   /** `remember: false`: a passing status, not the one sent again after a reconnection. */
   async setStatus(connected, message, { force = false, remember = true } = {}) {
-    const key = JSON.stringify([connected, message ?? null]);
+    if (remember) {
+      this.lastStatusArgs = [connected, message];
+    }
+    // The offs that did not succeed come first, whatever the rest says.
+    const shown = T.withOffs([...this.offs.values()], message);
+    const key = JSON.stringify([connected, shown]);
     if (!force && key === this.lastStatus) {
       return;
     }
     this.lastStatus = key;
-    if (remember) {
-      this.lastStatusArgs = [connected, message];
-    }
     await this.gladys
-      .setConnectionStatus(connected, message)
+      .setConnectionStatus(connected, shown)
       .catch((err) => this.logger.warn(`setConnectionStatus failed: ${err.message}`));
   }
 
@@ -675,10 +807,10 @@ export class MhiApp {
         );
       }
     });
-    for (const resolve of this.connectWaiters) {
-      resolve(true);
+    this.settleWaiters(true);
+    for (const off of this.offs.values()) {
+      this.sendKept(off);
     }
-    this.connectWaiters.clear();
     this.later('noData', TIMINGS.noDataAfter, () => this.updateStatus());
     await this.updateStatus();
     await this.forgetFailures();
@@ -735,7 +867,8 @@ export class MhiApp {
       return;
     }
     const live = packet?.retain !== true;
-    if (text === '' && !live) {
+    if (text === '') {
+      // A topic someone erases from the broker: nothing that the board said.
       return;
     }
     if (!unit.heard) {
@@ -756,9 +889,7 @@ export class MhiApp {
     }
     if (info.topic === REPLY) {
       if (live) {
-        for (const waiter of unit.waiting.values()) {
-          waiter.replied(text);
-        }
+        this.onReply(unit, text);
       }
       return;
     }
@@ -769,8 +900,8 @@ export class MhiApp {
     if (!entry) {
       return;
     }
-    if (entry.key === FEATURES.MODE) {
-      unit.modeOff = text === 'Off';
+    if (entry.key === FEATURES.MODE && text === 'Off') {
+      unit.byMode = true;
     }
     this.record(unit, entry.key, entry.parse(text), live);
   }
@@ -789,14 +920,53 @@ export class MhiApp {
     }
     unit.announced = text === '1';
     this.refreshSoon();
+    if (live && unit.announced) {
+      // Maybe another firmware, learned again.
+      unit.byMode = false;
+      const off = this.offs.get(unit.base);
+      if (off?.kept) {
+        off.boardTries = LIMITS.offBoardTries;
+        this.sendKept(off);
+      }
+    }
+  }
+
+  /**
+   * `cmd_received`: the board answers each message in order ("o.k.", "unknown
+   * command", "invalid parameter"), without naming it; a valid setpoint has no
+   * answer.
+   */
+  onReply(unit, text) {
+    const now = this.monotonic();
+    unit.replies = unit.replies.filter((entry) => entry.until > now);
+    const { waiter, topic } = unit.replies.shift() ?? {
+      waiter: unit.waiting.get(FEATURES.SETPOINT),
+    };
+    if (topic === 'Power') {
+      unit.byMode = text === REPLIES.UNKNOWN;
+    }
+    waiter?.replied(text);
   }
 
   /** What was read is no longer known to be current (the board left, or starts again). */
   forgetValues(unit) {
     unit.proof = false;
     unit.values.clear();
+    // The remote control may choose another one meanwhile.
+    unit.lastMode = undefined;
+    unit.replies = [];
+    for (const key of KEYS) {
+      this.dropPending(unit.ids.feature(key));
+    }
     this.timers.clearTimeout(this.timersById[`adopt:${unit.base}`]);
     this.timersById[`adopt:${unit.base}`] = undefined;
+  }
+
+  /** A value waiting for Gladys is given up: what Gladys has is then unknown. */
+  dropPending(id) {
+    if (this.publisher.drop(id)) {
+      this.known.set(id, { value: {} });
+    }
   }
 
   prove(unit) {
@@ -817,6 +987,10 @@ export class MhiApp {
         entry.at = this.now();
         if (key === FEATURES.MODE) {
           unit.lastMode = entry.value.state;
+        }
+        if (key === FEATURES.POWER && entry.value.state === 0) {
+          this.offs.get(unit.base)?.seenOff?.();
+          this.offDone(unit.base);
         }
         this.send(unit, key, entry, { dated: true });
       }
@@ -844,6 +1018,13 @@ export class MhiApp {
     unit.values.set(key, entry);
     if (key === FEATURES.MODE) {
       unit.lastMode = value.state;
+    }
+    if (key === FEATURES.POWER) {
+      this.cancelOff(unit.base);
+      if (value.state === 0) {
+        this.offs.get(unit.base)?.seenOff?.();
+        this.offDone(unit.base);
+      }
     }
     this.send(unit, key, entry);
     unit.waiting.get(key)?.seen(value.state);
@@ -1050,9 +1231,11 @@ export class MhiApp {
     const received = this.monotonic();
     const id = feature?.external_id;
     const key = typeof id === 'string' ? id.slice(id.lastIndexOf(':') + 1) : undefined;
-    const find = () => [...this.units.values()].find((u) => key && u.ids.feature(key) === id);
-    let unit = find();
+    const unit = [...this.units.values()].find((u) => key && u.ids.feature(key) === id);
     const off = key === FEATURES.POWER && (raw === 0 || raw === '0');
+    if (!this.started) {
+      throw this.error(ERRORS.configUnread);
+    }
     if (!off && !this.config.allowCommands) {
       throw this.error(ERRORS.disabled);
     }
@@ -1067,59 +1250,291 @@ export class MhiApp {
           : ERRORS[command.error],
       );
     }
-    if (off && !this.client?.connected) {
-      const sent = unit.sent.get(key);
-      await this.reconnectFor(received + TIMINGS.commandConnectBy);
-      if (unit.sent.get(key) !== sent) {
-        // A newer command of this on/off left meanwhile.
-        throw this.error(ERRORS.replacedUnsent);
-      }
-      // The configuration may have been saved meanwhile.
-      unit = find();
-      if (!unit) {
-        throw this.error(ERRORS.unknownUnit);
-      }
+    if (off) {
+      unit.offsAsked += 1;
+      await this.turnOff(unit.base, command, received);
+      return;
     }
+    // Even one that does not leave: what the user wants now is no longer the off.
+    this.cancelOff(unit.base);
     if (!this.client?.connected) {
-      throw this.error(
-        this.credKey !== undefined && this.credKey === this.refusedKey
-          ? ERRORS.refusedByBroker
-          : ERRORS.noBroker,
-      );
+      throw this.error(this.noBroker());
     }
-    if (!off && (!unit.heard || unit.announced === false)) {
+    if (!unit.heard || unit.announced === false) {
       throw this.error(unit.heard ? ERRORS.boardGone : ERRORS.boardUnheard);
     }
-    await this.transmit(unit, key, command, received + TIMINGS.commandAnswerBy);
+    await this.checkBroker(unit);
+    const result = await this.transmit(unit, key, command, received + TIMINGS.commandAnswerBy);
+    if (result.outcome !== 'seen') {
+      throw this.error(this.failure(result));
+    }
+    this.offDone(unit.base);
   }
 
   /**
-   * The broker connected before `deadline` (monotonic), for an "off": a try
-   * under way is waited for, a planned one (reconnection, pause) is made now.
-   * Credentials already refused are never sent again.
+   * The broker answers now, else the command does not leave at all. An off may
+   * have been asked for meanwhile: nothing older leaves after it.
+   */
+  async checkBroker(unit) {
+    const { client } = this;
+    const { offsAsked } = unit;
+    const answers = await brokerAnswers(client, TIMINGS.brokerAnswer, this.timers);
+    if (unit.offsAsked !== offsAsked) {
+      throw this.error(ERRORS.replacedUnsent);
+    }
+    if (!answers && this.client === client) {
+      this.cutConnection();
+    }
+    if (!answers || this.client !== client || !client.connected) {
+      throw this.error(ERRORS.brokerSilent);
+    }
+    if (!this.config.allowCommands) {
+      throw this.error(ERRORS.disabled);
+    }
+  }
+
+  noBroker() {
+    return this.credKey !== undefined && this.credKey === this.refusedKey
+      ? ERRORS.refusedByBroker
+      : ERRORS.noBroker;
+  }
+
+  // --- "Off" -------------------------------------------------------------------------
+
+  /** A new off of this unit; it takes the place of the one before. */
+  newOff(base) {
+    this.forgetOff(base);
+    const off = {
+      base,
+      /** Monotonic time after which it never leaves any more. */
+      until: this.monotonic() + TIMINGS.offKeep,
+      /** Its command is not answered yet. */
+      active: true,
+      /** A newer command, or `Power` read live: it is not to be kept. */
+      cancelled: false,
+      /** A newer command of the on/off or the mode left: it is not to be published again. */
+      overtaken: false,
+      /** Waiting for the connection, for one send. */
+      kept: false,
+      sending: false,
+      boardTries: 0,
+      /** What the status says: 'unsent' | 'unconfirmed'. */
+      notice: undefined,
+      timer: undefined,
+      /** Called when the unit is seen off while its command still waits. */
+      seenOff: undefined,
+    };
+    this.offs.set(base, off);
+    return off;
+  }
+
+  forgetOff(base) {
+    this.timers.clearTimeout(this.offs.get(base)?.timer);
+    this.offs.delete(base);
+  }
+
+  /** The status again, after a change of what it says of the offs. */
+  refreshNotice() {
+    if (this.lastStatusArgs && !this.stopped) {
+      this.setStatus(...this.lastStatusArgs);
+    }
+  }
+
+  /** The unit is seen off, or obeyed a command: the failed off is over. */
+  offDone(base) {
+    const off = this.offs.get(base);
+    if (off && !off.active) {
+      this.forgetOff(base);
+      this.refreshNotice();
+    }
+  }
+
+  /** It is not kept (any more); what the status says of it stays. */
+  cancelOff(base) {
+    const off = this.offs.get(base);
+    if (off) {
+      off.cancelled = true;
+      this.releaseOff(off);
+    }
+  }
+
+  releaseOff(off) {
+    if (off.kept) {
+      off.kept = false;
+      this.timers.clearTimeout(off.timer);
+      this.refreshNotice();
+    }
+  }
+
+  /** The command of an off failed: said in the status, kept when it may still help. */
+  keepOff(off, notice, useful) {
+    if (this.offs.get(off.base) !== off || this.stopped) {
+      return;
+    }
+    off.active = false;
+    off.notice = notice;
+    off.kept = useful && !off.cancelled && !off.overtaken;
+    if (off.kept) {
+      off.timer = this.timers.setTimeout(() => this.releaseOff(off), off.until - this.monotonic());
+      if (!this.client?.connected) {
+        this.chaseSoon();
+      }
+    }
+    this.refreshNotice();
+  }
+
+  /** The connection is back (ours, or the one of the board): the kept off leaves, once. */
+  async sendKept(off) {
+    const unit = this.units.get(off.base);
+    if (!off.kept || off.sending || !unit || off.until <= this.monotonic()) {
+      return;
+    }
+    off.sending = true;
+    this.logger.info(`The off kept for ${off.base} is sent now`);
+    const command = commandOf(FEATURES.POWER, 0);
+    const by = this.monotonic() + TIMINGS.commandAnswerBy;
+    const result = await this.transmit(unit, FEATURES.POWER, command, by);
+    off.sending = false;
+    if (this.offs.get(off.base) !== off) {
+      return;
+    }
+    if (result.outcome === 'seen') {
+      off.seenOff?.();
+      this.offDone(off.base);
+      return;
+    }
+    if (!result.left) {
+      // Nobody took it (the board is not back yet): still the one send to make.
+      if (off.kept && off.boardTries > 0) {
+        off.boardTries -= 1;
+        this.later(`off:${off.base}`, TIMINGS.offBoardRetry, () => this.sendKept(off));
+      }
+      return;
+    }
+    off.notice = 'unconfirmed';
+    this.releaseOff(off);
+    this.refreshNotice();
+  }
+
+  /**
+   * "Off": published until the board answers, on a new connection each time the
+   * one in use is dead or lost, within the time of the command; then kept.
+   */
+  async turnOff(base, command, received) {
+    const off = this.newOff(base);
+    const connectBy = received + TIMINGS.commandConnectBy;
+    const answerBy = received + TIMINGS.commandAnswerBy;
+    let result;
+    let left = false;
+    for (let tries = 0; tries < LIMITS.offTries; tries += 1) {
+      if (!this.client?.connected) {
+        await this.reconnectFor(connectBy);
+      }
+      if (off.overtaken || this.offs.get(base) !== off) {
+        // A newer command, or a prefix no longer configured.
+        const gone = !this.units.has(base);
+        this.keepOff(off, left ? 'unconfirmed' : 'unsent', false);
+        const unsent = gone ? ERRORS.unknownUnit : ERRORS.replacedUnsent;
+        throw this.error(left ? ERRORS.replaced : unsent);
+      }
+      if (!this.client?.connected) {
+        break;
+      }
+      const ackBy = this.monotonic() + TIMINGS.offAck;
+      result = await this.transmit(this.units.get(base), FEATURES.POWER, command, answerBy, {
+        ackBy: tries === 0 && ackBy <= connectBy ? ackBy : undefined,
+      });
+      left ||= result.left;
+      const dead = result.outcome === 'unanswered' || result.outcome === 'lost';
+      if (!dead || this.monotonic() >= connectBy) {
+        break;
+      }
+    }
+    if (result?.outcome === 'seen') {
+      if (this.offs.get(base) === off) {
+        off.active = false;
+        this.offDone(base);
+      }
+      return;
+    }
+    const refused = this.credKey === this.refusedKey || result?.answers.some((a) => a.code >= 128);
+    // Answered by the board itself: another send would teach it nothing.
+    this.keepOff(off, left ? 'unconfirmed' : 'unsent', !refused && !result?.ok);
+    if (off.kept && !this.units.get(base)?.proof && (await this.seenOffBy(off, answerBy))) {
+      return;
+    }
+    throw this.error(ERRORS.off(result ? this.failure(result) : this.noBroker(), off.kept));
+  }
+
+  /**
+   * A kept off may still succeed before its command is answered: after a restart
+   * of the broker, the board connects again a little later than this integration.
+   */
+  async seenOffBy(off, deadline) {
+    const { promise, resolve } = Promise.withResolvers();
+    off.seenOff = () => resolve(true);
+    const timer = this.timers.setTimeout(() => resolve(false), deadline - this.monotonic());
+    const seen = await promise;
+    this.timers.clearTimeout(timer);
+    off.seenOff = undefined;
+    return seen;
+  }
+
+  /**
+   * The broker connected before `deadline` (monotonic), for an "off": as many
+   * tries as needed (chase). In the pause after two unanswered connections, one
+   * try, then the pause again. Credentials already refused are never sent again.
    */
   async reconnectFor(deadline) {
-    if (this.config.problem || this.stopped || this.credKey === this.refusedKey) {
+    const now = this.monotonic();
+    if (
+      this.config.problem ||
+      this.stopped ||
+      this.credKey === this.refusedKey ||
+      deadline <= now
+    ) {
       return;
     }
     const { promise, resolve } = Promise.withResolvers();
     this.connectWaiters.add(resolve);
-    const timer = this.timers.setTimeout(() => resolve(false), deadline - this.monotonic());
-    if (!this.attempting) {
-      if (this.pauseDue > this.monotonic()) {
-        // In the pause after two unanswered connections: one try, then the pause again.
+    const timer = this.timers.setTimeout(() => resolve(false), deadline - now);
+    this.replaceable = true;
+    if (this.pauseDue > now) {
+      if (!this.attempting) {
         this.unanswered = 1;
+        this.connectNow();
       }
-      this.connectNow();
+    } else {
+      this.chase();
     }
     await promise;
     this.timers.clearTimeout(timer);
     this.connectWaiters.delete(resolve);
   }
 
-  /** The messages of a command, published at once, then what the board makes of them. */
-  async transmit(unit, key, command, deadline) {
+  // --- The messages --------------------------------------------------------------------
+
+  /**
+   * The messages of a command, published at once, then what the board makes of
+   * them: { outcome, answers, ok, reply, left }. `outcome`:
+   *   seen        the state asked for was published back (or the unit already
+   *               was in it, and the board answered "o.k.");
+   *   timeout     the broker has it, nothing more by `deadline`;
+   *   unanswered  no acknowledgement by `ackBy` (or `deadline`): connection cut;
+   *   lost        the connection ended before the acknowledgement;
+   *   untaken     nobody listens, or refused;
+   *   replaced    by a newer command of the same feature.
+   * `ok`: the board answered "o.k."; `left`: a message may have reached someone.
+   */
+  async transmit(unit, key, command, deadline, { ackBy } = {}) {
     const at = this.monotonic();
+    const { client } = this;
+    if (key === FEATURES.MODE || (key === FEATURES.POWER && command.value !== 0)) {
+      const off = this.offs.get(unit.base);
+      if (off) {
+        off.overtaken = true;
+      }
+    }
     // Whether a command sent just before may still change what is read now.
     const unsettled = [key, ...(key === FEATURES.POWER ? [FEATURES.MODE] : [])].some((other) => {
       const last = unit.sent.get(other);
@@ -1137,68 +1552,89 @@ export class MhiApp {
     unit.waiting.get(key)?.replaced();
 
     const { promise, resolve } = Promise.withResolvers();
+    const answers = [];
+    let sends = [];
+    let ok = false;
     let reply;
     const waiter = {
       seen: (state) => command.matches(state) && resolve('seen'),
       replied: (text) => {
-        reply = text;
+        if (text !== REPLIES.OK) {
+          reply = text;
+          return;
+        }
+        ok = true;
+        if (already) {
+          resolve('seen');
+        }
       },
       replaced: () => resolve('replaced'),
-      lost: () => resolve('lost'),
+      lost: () => sends.forEach((send) => send.lose()),
     };
     unit.waiting.set(key, waiter);
-    const timer = this.timers.setTimeout(() => resolve('timeout'), deadline - at);
-    const sends = command.messages.map(([topic, payload]) =>
-      publishOnce(this.client, `${unit.base}/set/${topic}`, payload),
+    if (key !== FEATURES.SETPOINT) {
+      unit.replies.push(
+        ...command.messages.map(([topic]) => ({ waiter, topic, until: at + TIMINGS.replyWithin })),
+      );
+    }
+    const unacknowledged = () => answers.length < command.messages.length;
+    const timers = [
+      this.timers.setTimeout(
+        () => resolve(unacknowledged() ? 'unanswered' : 'timeout'),
+        deadline - at,
+      ),
+    ];
+    if (ackBy !== undefined) {
+      timers.push(
+        this.timers.setTimeout(() => unacknowledged() && resolve('unanswered'), ackBy - at),
+      );
+    }
+    sends = command.messages.map(([topic, payload]) =>
+      publishOnce(client, `${unit.base}/set/${topic}`, payload),
     );
-    const answers = [];
     for (const send of sends) {
       send.done.then((answer) => {
         answers.push(answer);
-        if (already && answer.code === 0) {
-          resolve('seen');
-        } else if (answers.length === sends.length && !answers.some((a) => a.code === 0)) {
+        if (unacknowledged()) {
+          return;
+        }
+        if (answers.some((a) => a.lost !== undefined)) {
+          resolve('lost');
+        } else if (!answers.some((a) => a.code === 0)) {
           // None was taken: nothing to wait for.
           resolve('untaken');
         }
       });
     }
     const outcome = await promise;
-    this.timers.clearTimeout(timer);
+    timers.forEach((timer) => this.timers.clearTimeout(timer));
     if (unit.waiting.get(key) === waiter) {
       unit.waiting.delete(key);
     }
+    const left = unacknowledged() || answers.some((a) => a.code === 0 || a.lost === true);
     for (const send of sends) {
       send.cancel();
     }
     if (outcome === 'seen') {
       record.confirmed = true;
-      return;
+    } else if (outcome === 'unanswered' && this.client === client) {
+      this.cutConnection();
     }
-    throw this.error(this.failure(outcome, answers, reply));
+    return { outcome, answers: [...answers], ok, reply, left };
   }
 
-  failure(outcome, answers, reply) {
-    if (outcome === 'replaced') {
-      return ERRORS.replaced;
-    }
+  failure({ outcome, answers, ok, reply }) {
     if (outcome === 'untaken') {
-      if (answers.some((a) => a.lost)) {
-        return ERRORS.lost;
-      }
       if (answers.some((a) => a.code === 16)) {
         return ERRORS.nobody;
       }
-      const denied = answers.find((a) => a.code >= 128);
-      return denied ? ERRORS.denied(denied.code) : ERRORS.noBroker;
+      return ERRORS.denied(answers.find((a) => a.code >= 128)?.code);
     }
-    if (outcome === 'lost') {
-      return ERRORS.lost;
+    if (outcome === 'replaced' || outcome === 'lost' || outcome === 'unanswered') {
+      return ERRORS[outcome];
     }
-    if (reply === 'unknown command' || reply === 'invalid parameter') {
-      return ERRORS.boardReply(reply);
-    }
-    return ERRORS.unconfirmed;
+    // An off gets an "o.k." and an error, one for each of its two messages.
+    return ok || reply === undefined ? ERRORS.unconfirmed : ERRORS.boardReply(reply);
   }
 
   // --- The "Test the connection" button ---------------------------------------------------

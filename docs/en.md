@@ -29,7 +29,7 @@ warranty of your air conditioner.
    board and by Gladys.
 2. A working MHI-AC-Ctrl board, with the address of that broker in its firmware
    (`MQTT_SERVER`). The texts of the topics and values must be the original ones
-   (`MHI-AC-Ctrl.h` unchanged). The ESPHome port uses other topics: it is not
+   (`MHI-AC-Ctrl.h` unchanged, and the `set/` and `OpData/` prefixes of `support.h`). The ESPHome port uses other topics: it is not
    supported.
 
 ## Settings
@@ -71,36 +71,66 @@ option of the firmware).
 **Error code**: "No error", or the number given by the board. According to the
 project, error 1 shows up when the board has not talked to the air conditioner
 for 2 minutes (Wi-Fi or broker lost, for example): the air conditioner then turns
-itself off. For the other numbers, see the manual of your unit.
+itself off, unless the firmware has the `CONTINUE_WITHOUT_MQTT` option. For the other numbers, see the manual of your unit.
 
 ## Commands
 
-Without the **Allow the commands** option, Gladys sends nothing, **except off**
-(the cases where it does not leave are listed below).
+Without the **Allow the commands** option, Gladys sends nothing, **except off**.
 
-- Each command leaves **once**. It is never sent again by itself, neither at the
-  start nor after a reconnection.
-- It is a success when the board publishes the new state (or, if the air
-  conditioner already was in that state, when the broker took the message).
-  Otherwise the error says whether it left: "not sent", "not applied" (the board
-  is not listening) or "sent, without confirmation". In that last case, look at
-  the air conditioner.
+- It is a success when the board publishes the new state. If the air conditioner
+  already was in that state, the board publishes nothing: its answer "o.k." is
+  then the success. The broker having taken the message is not enough: without
+  news from the board after 3.5 seconds, the command is "sent, not confirmed
+  yet". The setpoint has no answer: sending the one already set is never
+  confirmed.
 - The state shown always comes from the board, not from the command.
-- **Off** leaves even when the board is said to be offline, and connects to the
-  broker again at once if the connection is down. It does not leave if the
-  broker stays unreachable, if it refused your credentials, if the
-  configuration is not read or not valid, or if the prefix is no longer
-  configured. It is **not kept for later**: Gladys says "not sent", and it is up
-  to you to try again.
+- A command other than off leaves **once**, and only if the broker answers at that
+  moment. It is never sent again by itself. If the broker does not acknowledge
+  it, the integration closes the connection so that it does not leave later.
 - A setpoint outside 18 to 30 °C is refused. The air conditioner only knows
   whole degrees: 20.5 °C becomes 21 °C (except with the `ENHANCED_RESOLUTION`
   option of the firmware, see its documentation).
 - **Firmware built with `POWERON_WHEN_CHANGING_MODE`**: choosing a mode **turns
   the air conditioner on**. Gladys then turns it on with the last mode seen; if
-  it has seen none since it started, it asks you to choose a mode. Without that
-  option, changing the mode does not turn on.
+  it has seen none since the connection to the broker or to the board came back,
+  it asks you to choose a mode. Without that option, changing the mode does not
+  turn on.
 - **"Turn everything off"**: depending on what exposes it (voice assistant,
   HomeKit...), it may reach the air conditioner, even without the option.
+
+### Off
+
+Off leaves even when the board is said to be offline. If the connection to the
+broker is down or dead, the integration connects again and sends it again during
+the 3.5 seconds of the command.
+
+If it is still not confirmed, off is kept in memory for **2 minutes at most**, and
+sent **once more** if the connection (of Gladys or of the board) comes back. It is
+given up as soon as you send another command to this air conditioner, or as the
+board says live that it is on or off, and when the integration restarts. After
+that, it is up to you to try again.
+
+Off does not leave if the broker stays unreachable, if it refused your
+credentials or the message, if it closed the connection twice without an answer
+(next try later), if the configuration is not read yet or not valid, or if the
+prefix is no longer configured.
+
+### What Gladys shows when a command fails
+
+Gladys does not show the reason given by the integration: it is only in the logs
+of the integration.
+
+- **Dashboard, Gladys 5.3.4 or later**: "The command sent to ... failed. The
+  device may be unreachable", the same text whether the command was not sent, not
+  applied, or sent and not confirmed yet. The button goes back to the last known
+  state.
+- **Dashboard, Gladys 5.1.0 to 5.3.3**: no message, and the button stays on what
+  you asked for, even if nothing happened.
+- **Scene, voice assistant, HomeKit**: nothing.
+
+So an off that did not succeed is also written at the start of the **status of
+the integration** (its page in Gladys): "OFF NOT SENT to..." or "OFF NOT
+CONFIRMED...", until the air conditioner is seen off or obeys another command.
 
 ## Current or old values?
 
@@ -112,7 +142,8 @@ next value" and nothing old is shown as current. This may last if the
 temperature does not move.
 
 Then the last values of the broker are taken over **without starting a scene**,
-since they changed before. The optional values (left/right vanes, outdoor
+since they changed before (except the error code: a text has no date in Gladys,
+so a scene may start on it). The optional values (left/right vanes, outdoor
 temperature, probe) wait for their next change.
 
 When the board disconnects, the air conditioner is marked unreachable; its last
@@ -126,11 +157,22 @@ values stay visible, with their date.
   a board is wired, and that the ECO, silent and night functions are not
   visible.
 - If the board stays connected but no longer reads the air conditioner (cable),
-  nothing says so: the values simply stop changing.
+  nothing says so: the values simply stop changing, and the board still answers
+  "o.k.". An off may then be said to be done on an air conditioner that is on.
+- **Passive mode** of the recent firmwares: the board answers "o.k." but applies no
+  command, off included.
+- **A command said not to be confirmed may still be applied later.** Closing the
+  connection takes back what has not reached the broker. What the broker, or the
+  machine it runs on, already received can not be taken back: a broker that
+  freezes at that very moment, or a board whose Wi-Fi comes back, may pass it on
+  afterwards. Look at the air conditioner before you leave it.
+- Without the broker for 2 minutes, the board lets the air conditioner turn itself
+  off, except with the `CONTINUE_WITHOUT_MQTT` option of the firmware: it then
+  goes on.
 - A bridge between two brokers may pass old values off as new ones: connect
   Gladys to the broker the board publishes on.
 - With a broker that only speaks MQTT 3.1.1, Gladys can not know that a board is
-  not listening: the command is then "sent, without confirmation".
+  not listening: the command is then "sent, not confirmed yet".
 - No 3D auto, passive mode, sending of the room temperature, operating data nor
   energy in this version. The energy published by the board starts from zero each
   time the unit is turned on.

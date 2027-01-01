@@ -17,5 +17,8 @@ the notes of the version's GitHub Release.
   up/down and left/right vanes, room, outdoor and probe temperatures, error code.
 - Commands off by default, except turning off; each one sent once and confirmed
   by the state the board publishes back.
+- Off is sent again when the connection to the broker is down or dead, then kept
+  2 minutes in memory for one more try. An off that did not succeed is written in
+  the status of the integration.
 - Old values kept by the broker are not shown as current before a live one.
 - "Test the connection": what each board sends, without publishing anything.
