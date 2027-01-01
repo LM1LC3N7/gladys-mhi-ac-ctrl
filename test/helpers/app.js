@@ -197,7 +197,17 @@ export async function command(context, key, value, { base = BASE, advance = true
   for (let i = 0; advance && !ack && i < 60; i += 1) {
     await clock.advance(100);
   }
-  return advance ? (await within(done), ack) : { done, get: () => ack };
+  if (advance) {
+    await within(done);
+    return ack;
+  }
+  return {
+    /** Bounded from when it is awaited. */
+    get done() {
+      return within(done);
+    },
+    get: () => ack,
+  };
 }
 
 /** The command of `key`, called with no turn of the event loop before it. */

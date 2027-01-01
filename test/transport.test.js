@@ -269,6 +269,9 @@ test('transport: a connection given up is reset, in TLS too: nothing unsent leav
     t.after(() => stream.destroy());
     await waitFor(() => opened && accepted, 'open');
     stream.write('x');
+    // A command is given up long after its write (Node 22 closes plainly when
+    // both are made in the same turn: the message has just left anyway).
+    await sleep(50);
     stream.destroy();
     await waitFor(() => error, `reset, TLS ${secure}`);
     assert.equal(error.code, 'ECONNRESET');

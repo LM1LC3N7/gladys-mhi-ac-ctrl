@@ -23,6 +23,7 @@ import {
   simulateBoard,
   statesOf,
   statusText,
+  within,
 } from './helpers/app.js';
 
 const SET = 'MHI-AC-Ctrl/set';
@@ -256,7 +257,7 @@ test('the acknowledgement of another message is not the one of this command', as
   assert.equal(pending.get(), undefined);
   await c.clock.advance(4 * SECOND);
   await pending.done;
-  assert.equal(pending.get().success, false);
+  assert.match(reason(pending.get()), /did not acknowledge/);
 });
 
 test('the board answers "invalid parameter": said', async () => {
@@ -340,8 +341,8 @@ test('an off asked for while an older command waits for the ping: the older one 
   const c = await running();
   const on = callNow(c, 'mode', 1).catch((err) => err.message);
   const off = callNow(c, 'binary', 0);
-  assert.match(await on, /newer command: not sent/);
-  await off;
+  assert.match(await within(on), /newer command: not sent/);
+  await within(off);
   assert.deepEqual(sentCommands(c.mqtt), OFF);
 });
 
@@ -349,7 +350,7 @@ test('the option turned off while a command waits for the ping: not sent', async
   const c = await running();
   const on = callNow(c, 'mode', 1).catch((err) => err.message);
   c.app.config = { ...c.app.config, allowCommands: false };
-  assert.match(await on, /disabled/);
+  assert.match(await within(on), /disabled/);
   assert.deepEqual(sentCommands(c.mqtt), []);
 });
 
@@ -412,7 +413,16 @@ test('off, the broker back 1 s after the click: tried again every 250 ms, it lea
   assert.equal(pending.get().success, true, reason(pending.get()));
   assert.deepEqual(sentCommands(c.mqtt), OFF);
   assert.match(statusText(c.gladys), /^(?!OFF)/);
-  assert.equal(c.mqtt.last.options.reconnectPeriod, TIMINGS.reconnectPeriod, 'the usual pace');
+});
+
+test('off: its quick failed tries do not slow down the usual pace afterwards', async () => {
+  const c = await running();
+  const broker = brokerDown(c);
+  await settle();
+  await command(c, 'binary', 0);
+  assert.ok(broker.tries() > 3);
+  assert.equal(c.mqtt.last.options.reconnectPeriod, TIMINGS.reconnectPeriod);
+  assert.equal(c.app.failedAttempts, 0);
 });
 
 test('off connected at 2.4 s: its answer is still waited for until 3.5 s', async () => {
@@ -775,7 +785,9 @@ test('refused credentials: off does not send them again, and says why', async ()
   const c = await setup({ open: false });
   c.mqtt.last.refuse(5);
   await settle();
-  assert.match(reason(await command(c, 'binary', 0)), /refused the credentials.*not sent/);
+  const ack = await command(c, 'binary', 0);
+  assert.match(reason(ack), /refused the credentials.*not sent/);
+  assert.ok(ack.after < SECOND, 'nothing to wait for');
   assert.equal(c.mqtt.clients.length, 1);
 });
 
