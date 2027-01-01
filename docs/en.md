@@ -1,61 +1,164 @@
-# Demo Devices Template
+# MHI-AC-Ctrl (Mitsubishi Heavy air conditioners)
 
-This is the user documentation of the integration. Gladys re-hosts this file
-and shows a permanent **Documentation** link to it in the Configuration screen
-(in the user's language, with English as the fallback) — it is when
-configuring that the user needs it most. Keep the short onboarding hints in
-the `section` blocks of the manifest `config_schema`; put the long
-step-by-step (screenshots, troubleshooting…) here.
+Shows and controls in Gladys a **Mitsubishi Heavy Industries** air conditioner
+in which an **MHI-AC-Ctrl** board is already fitted, over **your own MQTT
+broker**.
 
-## What you get
+**Never tested with a real air conditioner**: the integration was written from
+the documentation and the source code of the project, and tried with a simulated
+board. Your feedback is welcome on the Gladys forum.
 
-Six demo devices show up after installation: a weather station (real data
-from Open-Meteo), a switch, a dimmable light, a smart plug with power
-metering, a motion sensor and a camera.
+## Who is it for?
 
-## Configuration
+- **This integration**: you have an
+  [MHI-AC-Ctrl](https://github.com/absalom-muc/MHI-AC-Ctrl) board, a free
+  do-it-yourself ESP8266 project wired inside the indoor unit.
+- **[Mitsubishi Heavy WF-RAC](https://github.com/LM1LC3N7/gladys-mitsubishi-wfrac)**:
+  you have the official WF-RAC Wi-Fi adapter (Smart M-Air app).
+- Neither of them for a Mitsubishi **Electric** air conditioner: use MELCloud.
 
-1. Open the **Configuration** tab of the integration.
-2. Set the **latitude** and **longitude** the demo weather station should
-   observe (they default to Paris), and pick your temperature unit.
-   The **refresh interval** sets how often the weather station and the
-   plug's power are read: every 5 minutes by default, every minute at most.
-3. Save: the devices appear in the **Discovery** tab, ready to be added.
+The board is **not a Mitsubishi Heavy Industries product**. It is wired inside
+the unit: its project warns that opening it should be done by a qualified
+professional (risk of water leakage, electric shock or fire). This page gives no
+advice on fitting it; see the documentation of the project, and think of the
+warranty of your air conditioner.
 
-The **Prefer the local connection** toggle drives the demo plug: it reports
-the channel it actually uses as a badge (local or cloud), with an orange dot
-when it runs degraded (local refused, cloud fallback).
+## What you need
 
-## Actions
+1. **An MQTT broker of your own** (Mosquitto, for example), reachable by the
+   board and by Gladys.
+2. A working MHI-AC-Ctrl board, with the address of that broker in its firmware
+   (`MQTT_SERVER`). The texts of the topics and values must be the original ones
+   (`MHI-AC-Ctrl.h` unchanged). The ESPHome port uses other topics: it is not
+   supported.
 
-- **Test the weather provider** — performs a live request to Open-Meteo and
-  shows the current temperature and humidity under the button.
-- **Identify a device** — pick one of your devices in the list and it will
-  signal itself (the demo light "blinks" in the logs).
+## Settings
 
-## Scenes
+- **MQTT broker address**: `192.168.1.20`, or `mqtts://address:8883` in TLS.
+- **User name** and **password** of the broker, if it asks for them. The
+  password is kept by Gladys in its database, never shown again, sent only to
+  your broker.
+- **Topic prefixes of the boards**: the `MQTT_PREFIX` of each firmware,
+  `MHI-AC-Ctrl` by default. With several air conditioners, separate the prefixes
+  with commas (16 at most). Case matters.
+- **Allow the commands**: off by default (see below).
 
-The integration adds its own cards to the scene editor (Gladys 5.1 or
-later), under the **Integrations** category:
+Save, then add the air conditioners from the **Discovery** tab. An air
+conditioner shows up there as soon as the broker has something from its board.
 
-- **Motion detected** (trigger) — starts the scene when a demo motion sensor
-  sees something move. Optionally pick the sensor and what moved (person,
-  animal); left empty, any detection matches. The following actions can
-  read what moved with `{{triggerEvent.data.target}}`.
-- **Identify a device** (action) — makes the chosen device signal itself.
-  It returns whether the device could signal itself, so the following
-  actions can depend on it.
+A device is known by its prefix: changing the prefix makes another device;
+changing the broker or its address does not.
 
-## Dashboard
+## Features
 
-Add the **Demo status** widget to a dashboard: it shows the live
-temperature of the weather station and the power of the office plug, the
-connection the plug currently uses (orange when degraded) and the observed
-location. Its **Identify the light** button makes the demo light signal
-itself.
+| In Gladys                                    | Topic of the board | Command |
+| -------------------------------------------- | ------------------ | ------- |
+| On/off                                       | `Power`            | yes     |
+| Mode (auto, cooling, heating, dry, fan only) | `Mode`             | yes     |
+| Setpoint, 18 to 30 °C                        | `Tsetpoint`        | yes     |
+| Fan speed (auto, 4 speeds)                   | `Fan`              | yes     |
+| Up/down vanes (4 positions, swing)           | `Vanes`            | yes     |
+| Left/right vanes (7 positions, swing)        | `VanesLR`          | yes     |
+| Room temperature                             | `Troom`            |         |
+| Outdoor temperature                          | `OpData/OUTDOOR`   |         |
+| DS18x20 probe of the board                   | `Tds1820`          |         |
+| Error code                                   | `Errorcode`        |         |
+
+The left/right vanes, the outdoor temperature and the probe only show up when
+the board publishes them (the first ones need the `USE_EXTENDED_FRAME_SIZE`
+option of the firmware).
+
+**Error code**: "No error", or the number given by the board. According to the
+project, error 1 shows up when the board has not talked to the air conditioner
+for 2 minutes (Wi-Fi or broker lost, for example): the air conditioner then turns
+itself off. For the other numbers, see the manual of your unit.
+
+## Commands
+
+Without the **Allow the commands** option, Gladys sends nothing, **except off**
+(the cases where it does not leave are listed below).
+
+- Each command leaves **once**. It is never sent again by itself, neither at the
+  start nor after a reconnection.
+- It is a success when the board publishes the new state (or, if the air
+  conditioner already was in that state, when the broker took the message).
+  Otherwise the error says whether it left: "not sent", "not applied" (the board
+  is not listening) or "sent, without confirmation". In that last case, look at
+  the air conditioner.
+- The state shown always comes from the board, not from the command.
+- **Off** leaves even when the board is said to be offline, and connects to the
+  broker again at once if the connection is down. It does not leave if the
+  broker stays unreachable, if it refused your credentials, if the
+  configuration is not read or not valid, or if the prefix is no longer
+  configured. It is **not kept for later**: Gladys says "not sent", and it is up
+  to you to try again.
+- A setpoint outside 18 to 30 °C is refused. The air conditioner only knows
+  whole degrees: 20.5 °C becomes 21 °C (except with the `ENHANCED_RESOLUTION`
+  option of the firmware, see its documentation).
+- **Firmware built with `POWERON_WHEN_CHANGING_MODE`**: choosing a mode **turns
+  the air conditioner on**. Gladys then turns it on with the last mode seen; if
+  it has seen none since it started, it asks you to choose a mode. Without that
+  option, changing the mode does not turn on.
+- **"Turn everything off"**: depending on what exposes it (voice assistant,
+  HomeKit...), it may reach the air conditioner, even without the option.
+
+## Current or old values?
+
+The board only publishes a value when it changes, and the broker keeps the last
+one without saying how old it is. So Gladys waits for a proof: a new value of
+the air conditioner received live (in practice, the room temperature or some
+operating data). Until then, after a start, the status says "Waiting for the
+next value" and nothing old is shown as current. This may last if the
+temperature does not move.
+
+Then the last values of the broker are taken over **without starting a scene**,
+since they changed before. The optional values (left/right vanes, outdoor
+temperature, probe) wait for their next change.
+
+When the board disconnects, the air conditioner is marked unreachable; its last
+values stay visible, with their date.
+
+## Known limits
+
+- After an order of the **infrared remote control**, the board no longer knows
+  the position of the up/down vanes: Gladys keeps the old one.
+- The project reports that the timer of the remote control no longer works once
+  a board is wired, and that the ECO, silent and night functions are not
+  visible.
+- If the board stays connected but no longer reads the air conditioner (cable),
+  nothing says so: the values simply stop changing.
+- A bridge between two brokers may pass old values off as new ones: connect
+  Gladys to the broker the board publishes on.
+- With a broker that only speaks MQTT 3.1.1, Gladys can not know that a board is
+  not listening: the command is then "sent, without confirmation".
+- No 3D auto, passive mode, sending of the room temperature, operating data nor
+  energy in this version. The energy published by the board starts from zero each
+  time the unit is turned on.
 
 ## Troubleshooting
 
-The integration logs everything it does: check the integration logs from the
-Gladys UI (or `docker logs` on the host) with `LOG_LEVEL=debug` for the full
-detail.
+- **"Nothing received from..."**: check the prefix, case included. A tool such as
+  MQTT Explorer shows the topics of the board.
+- **"The broker refused the connection"**: Gladys no longer tries. Correct the
+  user name and the password, or press **Test the connection**.
+- **"The broker refused the message"**: the MQTT user must be allowed to write on
+  `<prefix>/set/Power`, `set/Mode`, `set/Tsetpoint`, `set/Fan`, `set/Vanes` and
+  `set/VanesLR`. Gladys writes on no other topic.
+- The **Test the connection** button listens for a few seconds and says what each
+  board sends. It publishes nothing.
+
+## Security
+
+The MHI-AC-Ctrl firmware does not support TLS: between the board and the broker,
+everything is in clear. Anyone who can write on your broker can control the air
+conditioner: protect it with a password and keep it on a trusted network.
+
+## Credits and trademarks
+
+The topics and their values come from the
+[MHI-AC-Ctrl](https://github.com/absalom-muc/MHI-AC-Ctrl) project by absalom-muc
+(MIT licence). See `THIRD_PARTY_NOTICES.md`.
+
+Mitsubishi Heavy Industries and the names of its products are trademarks of
+Mitsubishi Heavy Industries, Ltd. Unofficial integration, not affiliated with,
+endorsed or sponsored by that company nor by the MHI-AC-Ctrl project.

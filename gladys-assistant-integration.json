@@ -1,177 +1,181 @@
 {
   "manifest_version": 1,
   "type": "device",
-  "name": "Demo Devices Template",
+  "name": "MHI-AC-Ctrl (Mitsubishi Heavy)",
   "description": {
-    "en": "Starter template showing sensors, a switch, a dimmable light and a smart plug.",
-    "fr": "Template de démarrage : capteurs, interrupteur, lampe variable et prise connectée."
+    "en": "Mitsubishi Heavy air conditioners fitted with an MHI-AC-Ctrl board, over your MQTT broker.",
+    "fr": "Climatiseurs Mitsubishi Heavy équipés d'une carte MHI-AC-Ctrl, par votre broker MQTT."
   },
-  "version": "1.0.0",
-  "docker_image": "ghcr.io/gladysassistant/integration-template-js:1.0.0",
+  "version": "0.1.0",
+  "docker_image": "ghcr.io/lm1lc3n7/gladys-mhi-ac-ctrl:0.1.0",
   "gladys_version": ">=5.1.0",
-  "cover_image": "https://raw.githubusercontent.com/GladysAssistant/integration-template-js/master/cover.png",
-  "categories": ["lighting", "security", "environment"],
-  "transports": ["local", "cloud"],
+  "cover_image": "https://raw.githubusercontent.com/LM1LC3N7/gladys-mhi-ac-ctrl/main/cover.png",
+  "categories": ["climate"],
+  "transports": ["local"],
   "config_schema": [
     {
       "key": "intro",
       "type": "section",
-      "label": { "en": "Getting started", "fr": "Pour commencer" },
+      "label": {
+        "en": "Your air conditioners with an MHI-AC-Ctrl board",
+        "fr": "Vos climatiseurs avec une carte MHI-AC-Ctrl"
+      },
       "description": {
-        "en": "The demo weather station reads real data from the free Open-Meteo API: pick the coordinates to observe. No account, no API key.",
-        "fr": "La station météo de démonstration lit de vraies données via l'API gratuite Open-Meteo : choisissez les coordonnées à observer. Pas de compte, pas de clé d'API."
+        "en": "For Mitsubishi Heavy Industries air conditioners in which an MHI-AC-Ctrl board (a free, do-it-yourself ESP8266 project) is already fitted. With the official WF-RAC Wi-Fi adapter (Smart M-Air app), use the \"Mitsubishi Heavy WF-RAC\" integration instead. You need your own MQTT broker, the one set in the firmware of the board: type its address below, then the topic prefix of each board. The integration contacts only this broker. Gladys changes nothing unless you allow the commands below; only \"off\" always works. Never tested with a real air conditioner. The board is not a Mitsubishi Heavy Industries product. Unofficial, not affiliated with that company nor with the MHI-AC-Ctrl project.",
+        "fr": "Pour les climatiseurs Mitsubishi Heavy Industries où une carte MHI-AC-Ctrl (projet libre à base d'ESP8266, à faire soi-même) est déjà installée. Avec l'adaptateur Wi-Fi officiel WF-RAC (application Smart M-Air), utilisez plutôt l'intégration « Mitsubishi Heavy WF-RAC ». Il vous faut votre propre broker MQTT, celui réglé dans le micrologiciel de la carte : saisissez son adresse ci-dessous, puis le préfixe des sujets de chaque carte. L'intégration ne contacte que ce broker. Gladys ne change rien sans votre accord ci-dessous ; seul l'arrêt marche toujours. Jamais testé avec un vrai climatiseur. La carte n'est pas un produit Mitsubishi Heavy Industries. Non officiel, sans lien avec cette société ni avec le projet MHI-AC-Ctrl."
       },
       "links": [
         {
-          "url": "https://open-meteo.com/en/docs",
-          "label": { "en": "Open-Meteo documentation", "fr": "Documentation Open-Meteo" }
+          "url": "https://github.com/LM1LC3N7/gladys-mhi-ac-ctrl/blob/main/docs/fr.md",
+          "label": {
+            "en": "Guide (French)",
+            "fr": "Guide (français)"
+          }
+        },
+        {
+          "url": "https://github.com/LM1LC3N7/gladys-mhi-ac-ctrl/blob/main/docs/en.md",
+          "label": {
+            "en": "Guide (English)",
+            "fr": "Guide (anglais)"
+          }
+        },
+        {
+          "url": "https://github.com/absalom-muc/MHI-AC-Ctrl",
+          "label": {
+            "en": "The MHI-AC-Ctrl project",
+            "fr": "Le projet MHI-AC-Ctrl"
+          }
         }
       ]
     },
     {
-      "key": "latitude",
-      "type": "number",
-      "label": { "en": "Latitude", "fr": "Latitude" },
-      "description": {
-        "en": "Latitude used for the demo weather sensor.",
-        "fr": "Latitude utilisée par le capteur météo de démonstration."
+      "key": "broker_url",
+      "type": "string",
+      "label": {
+        "en": "MQTT broker address",
+        "fr": "Adresse du broker MQTT"
       },
-      "placeholder": { "en": "e.g. 48.8566", "fr": "ex. 48.8566" },
-      "required": true,
-      "default": 48.8566,
-      "min": -90,
-      "max": 90
+      "description": {
+        "en": "The broker of the firmware of your board (MQTT_SERVER): its IP address (port 1883), or mqtts://address:8883 in TLS.",
+        "fr": "Le broker réglé dans le micrologiciel de votre carte (MQTT_SERVER) : son adresse IP (port 1883), ou mqtts://adresse:8883 en TLS."
+      },
+      "placeholder": {
+        "en": "192.168.1.20",
+        "fr": "192.168.1.20"
+      },
+      "required": true
     },
     {
-      "key": "longitude",
-      "type": "number",
-      "label": { "en": "Longitude", "fr": "Longitude" },
-      "description": {
-        "en": "Longitude used for the demo weather sensor.",
-        "fr": "Longitude utilisée par le capteur météo de démonstration."
+      "key": "username",
+      "type": "string",
+      "label": {
+        "en": "User name",
+        "fr": "Utilisateur"
       },
-      "placeholder": { "en": "e.g. 2.3522", "fr": "ex. 2.3522" },
-      "required": true,
-      "default": 2.3522,
-      "min": -180,
-      "max": 180
+      "description": {
+        "en": "The user of the broker, if it asks for one.",
+        "fr": "L'utilisateur du broker, s'il en demande un."
+      },
+      "required": false
     },
     {
-      "key": "unit",
+      "key": "password",
+      "type": "secret",
+      "label": {
+        "en": "Password",
+        "fr": "Mot de passe"
+      },
+      "description": {
+        "en": "The password of the broker: kept by Gladys in its database, never shown again, sent only to your broker.",
+        "fr": "Le mot de passe du broker : gardé par Gladys dans sa base, jamais réaffiché, envoyé seulement à votre broker."
+      },
+      "required": false
+    },
+    {
+      "key": "verify_certificate",
+      "type": "boolean",
+      "label": {
+        "en": "Verify the TLS certificate of the broker (mqtts)",
+        "fr": "Vérifier le certificat TLS du broker (mqtts)"
+      },
+      "description": {
+        "en": "Turn off only for a broker with a self-signed certificate on your local network.",
+        "fr": "À désactiver seulement pour un broker au certificat auto-signé sur votre réseau local."
+      },
+      "required": false,
+      "default": true
+    },
+    {
+      "key": "topics",
+      "type": "string",
+      "label": {
+        "en": "Topic prefixes of the boards",
+        "fr": "Préfixes des sujets des cartes"
+      },
+      "description": {
+        "en": "The MQTT_PREFIX of each firmware (its HOSTNAME by default), separated by commas, 16 at most. Case matters. Changing a prefix makes another device.",
+        "fr": "Le MQTT_PREFIX de chaque micrologiciel (son HOSTNAME par défaut), séparés par des virgules, 16 au plus. Les majuscules comptent. Changer un préfixe crée un autre appareil."
+      },
+      "placeholder": {
+        "en": "MHI-AC-Ctrl, Bedroom-MHI-AC-Ctrl",
+        "fr": "MHI-AC-Ctrl, Chambre-MHI-AC-Ctrl"
+      },
+      "required": true,
+      "default": "MHI-AC-Ctrl"
+    },
+    {
+      "key": "allow_commands",
+      "type": "boolean",
+      "label": {
+        "en": "Allow the commands",
+        "fr": "Autoriser les commandes"
+      },
+      "description": {
+        "en": "Off by default. On: Gladys can turn the air conditioners on, and change their mode, setpoint (18 to 30 °C), fan and vanes. Turning off works even without this option.",
+        "fr": "Désactivé par défaut. Activé : Gladys peut allumer les climatiseurs et changer leur mode, leur consigne (18 à 30 °C), leur ventilation et leurs volets. L'arrêt marche même sans cette option."
+      },
+      "required": false,
+      "default": false
+    },
+    {
+      "key": "language",
       "type": "select",
-      "label": { "en": "Temperature unit", "fr": "Unité de température" },
-      "required": false,
-      "default": "celsius",
-      "options": [
-        { "value": "celsius", "label": { "en": "Celsius", "fr": "Celsius" } },
-        { "value": "fahrenheit", "label": { "en": "Fahrenheit", "fr": "Fahrenheit" } }
-      ]
-    },
-    {
-      "key": "poll_frequency",
-      "type": "number",
-      "label": { "en": "Refresh interval (s)", "fr": "Intervalle de rafraîchissement (s)" },
-      "description": {
-        "en": "How often sensors are polled, in seconds (one minute minimum).",
-        "fr": "Fréquence d'interrogation des capteurs, en secondes (une minute minimum)."
+      "label": {
+        "en": "Language of the names and messages",
+        "fr": "Langue des noms et des messages"
       },
       "required": false,
-      "default": 300,
-      "min": 60,
-      "max": 3600
+      "default": "fr",
+      "options": [
+        {
+          "value": "fr",
+          "label": {
+            "en": "French",
+            "fr": "Français"
+          }
+        },
+        {
+          "value": "en",
+          "label": {
+            "en": "English",
+            "fr": "Anglais"
+          }
+        }
+      ]
     }
   ],
   "actions": [
     {
-      "key": "test_weather",
-      "label": { "en": "Test the weather provider", "fr": "Tester le fournisseur météo" },
-      "timeout_seconds": 30
-    },
-    {
-      "key": "identify",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
-        }
-      ]
-    }
-  ],
-  "scene_triggers": [
-    {
-      "key": "motion_detected",
-      "label": { "en": "Motion detected", "fr": "Mouvement détecté" },
-      "description": {
-        "en": "A demo motion sensor saw a person or an animal move.",
-        "fr": "Un détecteur de démonstration a vu bouger une personne ou un animal."
+      "key": "test_connection",
+      "label": {
+        "en": "Test the connection",
+        "fr": "Tester la connexion"
       },
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Sensor", "fr": "Détecteur" }
-        },
-        {
-          "key": "target",
-          "type": "multi_select",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" },
-          "options": [
-            { "value": "person", "label": { "en": "Person", "fr": "Personne" } },
-            { "value": "animal", "label": { "en": "Animal", "fr": "Animal" } }
-          ]
-        }
-      ],
-      "variables": [
-        {
-          "key": "target",
-          "type": "string",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" }
-        }
-      ]
-    }
-  ],
-  "scene_actions": [
-    {
-      "key": "identify_device",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
+      "timeout_seconds": 45,
       "description": {
-        "en": "Make a device signal itself (the demo light blinks).",
-        "fr": "Fait se signaler un appareil (la lampe de démonstration clignote)."
-      },
-      "timeout_seconds": 15,
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
-        }
-      ],
-      "outputs": [
-        {
-          "key": "signalled",
-          "type": "boolean",
-          "label": { "en": "Device signalled", "fr": "Appareil signalé" }
-        }
-      ]
-    }
-  ],
-  "widgets": [
-    {
-      "key": "demo_status",
-      "label": { "en": "Demo status", "fr": "État de la démo" },
-      "description": {
-        "en": "Live temperature and plug power, plug connection and observed location.",
-        "fr": "Température et puissance en direct, connexion de la prise, position observée."
-      },
-      "icon": "activity",
-      "action_timeout_seconds": 15
+        "en": "Listens to the broker for a few seconds and says what each board sends. Publishes nothing.",
+        "fr": "Écoute le broker quelques secondes et dit ce que chaque carte envoie. Ne publie rien."
+      }
     }
   ]
 }

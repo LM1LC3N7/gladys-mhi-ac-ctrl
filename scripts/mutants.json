@@ -1,0 +1,230 @@
+[
+  {
+    "name": "retained value taken as live",
+    "file": "src/app.js",
+    "from": "const live = packet?.retain !== true;",
+    "to": "const live = true;"
+  },
+  {
+    "name": "retained connected=1 proves",
+    "file": "src/app.js",
+    "from": "    if (live && info.fromUnit) {",
+    "to": "    if (info.fromUnit) {"
+  },
+  {
+    "name": "a board topic proves the unit",
+    "file": "src/app.js",
+    "from": "    if (live && info.fromUnit) {",
+    "to": "    if (live) {"
+  },
+  {
+    "name": "optional leftovers adopted",
+    "file": "src/app.js",
+    "from": "if (!entry.current && CORE_KEYS.includes(key)) {",
+    "to": "if (!entry.current) {"
+  },
+  {
+    "name": "adopted values not dated",
+    "file": "src/app.js",
+    "from": "this.send(unit, key, entry, { dated: true });\n      }\n    }\n  }\n\n  /** A value read;",
+    "to": "this.send(unit, key, entry);\n      }\n    }\n  }\n\n  /** A value read;"
+  },
+  {
+    "name": "retained over live",
+    "file": "src/app.js",
+    "from": "if (value !== undefined && !unit.values.get(key)?.current) {",
+    "to": "if (value !== undefined) {"
+  },
+  {
+    "name": "unknown live value kept as current",
+    "file": "src/app.js",
+    "from": "      unit.values.delete(key);\n      return;",
+    "to": "      return;"
+  },
+  {
+    "name": "connected=1 live keeps old values",
+    "file": "src/app.js",
+    "from": "if (live || text === '0') {",
+    "to": "if (text === '0') {"
+  },
+  {
+    "name": "the Last Will ignored",
+    "file": "src/app.js",
+    "from": "unit.announced = text === '1';",
+    "to": "unit.announced = true;"
+  },
+  {
+    "name": "adoption not cancelled",
+    "file": "src/app.js",
+    "from": "    unit.values.clear();\n",
+    "to": ""
+  },
+  {
+    "name": "option ignored",
+    "file": "src/app.js",
+    "from": "if (!off && !this.config.allowCommands) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "off needs the option",
+    "file": "src/app.js",
+    "from": "if (!off && !this.config.allowCommands) {",
+    "to": "if (!this.config.allowCommands) {"
+  },
+  {
+    "name": "off blocked by an offline board",
+    "file": "src/app.js",
+    "from": "if (!off && (!unit.heard || unit.announced === false)) {",
+    "to": "if (!unit.heard || unit.announced === false) {"
+  },
+  {
+    "name": "commands to an offline board",
+    "file": "src/app.js",
+    "from": "if (!off && (!unit.heard || unit.announced === false)) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "off does not reconnect",
+    "file": "src/app.js",
+    "from": "if (off && !this.client?.connected) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "off gives no way to a newer on",
+    "file": "src/app.js",
+    "from": "if (unit.sent.get(key) !== sent) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "off sends refused credentials",
+    "file": "src/app.js",
+    "from": "if (this.config.problem || this.stopped || this.credKey === this.refusedKey) {",
+    "to": "if (this.config.problem || this.stopped) {"
+  },
+  {
+    "name": "off in the pause: no pause again",
+    "file": "src/app.js",
+    "from": "        this.unanswered = 1;",
+    "to": "        this.unanswered = 0;"
+  },
+  {
+    "name": "already so trusted after an opposite command",
+    "file": "src/app.js",
+    "from": "command.matches(before.value.state) && !unsettled",
+    "to": "command.matches(before.value.state)"
+  },
+  {
+    "name": "already so on a value not current",
+    "file": "src/app.js",
+    "from": "Boolean(before?.current && ",
+    "to": "Boolean(before && "
+  },
+  {
+    "name": "any state confirms",
+    "file": "src/app.js",
+    "from": "seen: (state) => command.matches(state) && resolve('seen'),",
+    "to": "seen: () => resolve('seen'),"
+  },
+  {
+    "name": "sends not cancelled at the deadline",
+    "file": "src/app.js",
+    "from": "    for (const send of sends) {\n      send.cancel();\n    }\n",
+    "to": ""
+  },
+  {
+    "name": "untaken not told at once",
+    "file": "src/app.js",
+    "from": "answers.length === sends.length && !answers.some((a) => a.code === 0)",
+    "to": "false"
+  },
+  {
+    "name": "the start makes a second client",
+    "file": "src/app.js",
+    "from": "    if (this.client) {\n      // An \"off\" did not wait for /data: already connecting.\n      return;\n    }\n",
+    "to": ""
+  },
+  {
+    "name": "unreadable /data written over",
+    "file": "src/app.js",
+    "from": "    if (!this.memory) {\n      return;\n    }\n    this.dirty = true;",
+    "to": "    this.memory ??= normalizeMemory(null, this.now());\n    this.dirty = true;"
+  },
+  {
+    "name": "refused credentials tried again",
+    "file": "src/app.js",
+    "from": "    if (this.credKey === this.refusedKey) {\n      await this.setStatus(false, T.stopped);\n      return;\n    }\n",
+    "to": ""
+  },
+  {
+    "name": "command retained",
+    "file": "src/mqtt.js",
+    "from": "{ qos: 1, retain: false }",
+    "to": "{ qos: 1, retain: true }"
+  },
+  {
+    "name": "command kept by mqtt.js",
+    "file": "src/mqtt.js",
+    "from": "      client.removeOutgoingMessage(id);",
+    "to": "      // kept"
+  },
+  {
+    "name": "lost connection not seen",
+    "file": "src/mqtt.js",
+    "from": "  client.on('close', onClose);\n",
+    "to": ""
+  },
+  {
+    "name": "another acknowledgement taken",
+    "file": "src/mqtt.js",
+    "from": "id !== undefined && packet.messageId === id",
+    "to": "true"
+  },
+  {
+    "name": "off one way only (Power)",
+    "file": "src/aircon.js",
+    "from": "          ['Power', 'Off'],\n          ['Mode', 'Off'],",
+    "to": "          ['Power', 'Off'],"
+  },
+  {
+    "name": "off one way only (Mode)",
+    "file": "src/aircon.js",
+    "from": "          ['Power', 'Off'],\n          ['Mode', 'Off'],",
+    "to": "          ['Mode', 'Off'],"
+  },
+  {
+    "name": "setpoint not bounded below",
+    "file": "src/aircon.js",
+    "from": "if (n < SETPOINT.min || n > SETPOINT.max) {",
+    "to": "if (n > SETPOINT.max) {"
+  },
+  {
+    "name": "setpoint not bounded above",
+    "file": "src/aircon.js",
+    "from": "if (n < SETPOINT.min || n > SETPOINT.max) {",
+    "to": "if (n < SETPOINT.min) {"
+  },
+  {
+    "name": "on by Power for a mode firmware",
+    "file": "src/aircon.js",
+    "from": "if (!modeOff) {",
+    "to": "if (true) {"
+  },
+  {
+    "name": "empty payload read as 0",
+    "file": "src/aircon.js",
+    "from": "  if (!/^-?\\d{1,3}(?:\\.\\d{1,3})?$/.test(text)) {\n    return undefined;\n  }\n",
+    "to": ""
+  },
+  {
+    "name": "long payload read",
+    "file": "src/aircon.js",
+    "from": "payload.length > LIMITS.payloadBytes",
+    "to": "false"
+  },
+  {
+    "name": "packet size unbounded",
+    "file": "src/mqtt.js",
+    "from": "if (length + this.header.length > this.max) {",
+    "to": "if (false) {"
+  }
+]
