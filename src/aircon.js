@@ -142,7 +142,7 @@ export const MEASUREMENTS = new Set([FEATURES.INDOOR, FEATURES.OUTDOOR, FEATURES
 export const CONNECTED = 'connected';
 export const VERSION = 'Version';
 export const REPLY = 'cmd_received';
-export const REPLIES = { OK: 'o.k.', UNKNOWN: 'unknown command' };
+export const REPLIES = { OK: 'o.k.', UNKNOWN: 'unknown command', INVALID: 'invalid parameter' };
 const BOARD_TOPICS = [CONNECTED, VERSION, REPLY];
 /** Operating data: any of it, live, proves that the board still reads the unit. */
 const OPDATA = 'OpData/';

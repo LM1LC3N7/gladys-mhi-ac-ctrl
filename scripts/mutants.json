@@ -84,30 +84,6 @@
     "to": "if (false) {"
   },
   {
-    "name": "off does not reconnect",
-    "file": "src/app.js",
-    "from": "        await this.reconnectFor(connectBy);",
-    "to": ""
-  },
-  {
-    "name": "off gives no way to a newer on",
-    "file": "src/app.js",
-    "from": "if (off.overtaken || this.offs.get(base) !== off) {",
-    "to": "if (false) {"
-  },
-  {
-    "name": "off sends refused credentials",
-    "file": "src/app.js",
-    "from": "      this.credKey === this.refusedKey ||\n      deadline <= now",
-    "to": "      deadline <= now"
-  },
-  {
-    "name": "off in the pause: no pause again",
-    "file": "src/app.js",
-    "from": "        this.unanswered = 1;",
-    "to": "        this.unanswered = 0;"
-  },
-  {
     "name": "already so trusted after an opposite command",
     "file": "src/app.js",
     "from": "command.matches(before.value.state) && !unsettled",
@@ -258,126 +234,6 @@
     "to": "    if (true) {"
   },
   {
-    "name": "off: dead connection kept until the deadline",
-    "file": "src/app.js",
-    "from": "ackBy: tries === 0 && ackBy <= connectBy ? ackBy : undefined",
-    "to": "ackBy: undefined"
-  },
-  {
-    "name": "off: not published again",
-    "file": "src/app.js",
-    "from": "if (!dead || this.monotonic() >= connectBy) {",
-    "to": "if (true) {"
-  },
-  {
-    "name": "off: publications unbounded",
-    "file": "src/constants.js",
-    "from": "offTries: 3",
-    "to": "offTries: 1000"
-  },
-  {
-    "name": "off: answered when the connection time is over",
-    "file": "src/app.js",
-    "from": "FEATURES.POWER, command, answerBy, {",
-    "to": "FEATURES.POWER, command, connectBy, {"
-  },
-  {
-    "name": "off not kept",
-    "file": "src/app.js",
-    "from": "off.kept = useful && !off.cancelled && !off.overtaken;",
-    "to": "off.kept = false;"
-  },
-  {
-    "name": "off kept after a newer command",
-    "file": "src/app.js",
-    "from": "    this.cancelOff(unit.base);\n    if (!this.client",
-    "to": "    if (!this.client"
-  },
-  {
-    "name": "off kept after a live Power",
-    "file": "src/app.js",
-    "from": "      this.cancelOff(unit.base);\n      if (value.state === 0) {",
-    "to": "      if (value.state === 0) {"
-  },
-  {
-    "name": "off cancelled before it is kept, kept all the same",
-    "file": "src/app.js",
-    "from": "useful && !off.cancelled && !off.overtaken",
-    "to": "useful"
-  },
-  {
-    "name": "off kept for ever",
-    "file": "src/app.js",
-    "from": "() => this.releaseOff(off)",
-    "to": "() => {}"
-  },
-  {
-    "name": "kept off sent at each connection",
-    "file": "src/app.js",
-    "from": "    off.notice = 'unconfirmed';\n    this.releaseOff(off);",
-    "to": "    off.notice = 'unconfirmed';"
-  },
-  {
-    "name": "kept off not sent at the connection",
-    "file": "src/app.js",
-    "from": "    for (const off of this.offs.values()) {\n      this.sendKept(off);\n    }\n",
-    "to": ""
-  },
-  {
-    "name": "kept off not sent when the board connects",
-    "file": "src/app.js",
-    "from": "        this.sendKept(off);\n      }\n    }\n  }",
-    "to": "      }\n    }\n  }"
-  },
-  {
-    "name": "kept off: one try only while the board subscribes",
-    "file": "src/app.js",
-    "from": "if (off.kept && off.boardTries > 0) {",
-    "to": "if (false) {"
-  },
-  {
-    "name": "kept off: unbounded tries while the board subscribes",
-    "file": "src/app.js",
-    "from": "        off.boardTries -= 1;\n",
-    "to": ""
-  },
-  {
-    "name": "kept though the board answered",
-    "file": "src/app.js",
-    "from": "!refused && !result?.ok",
-    "to": "!refused"
-  },
-  {
-    "name": "kept though refused",
-    "file": "src/app.js",
-    "from": "!refused && !result?.ok",
-    "to": "!result?.ok"
-  },
-  {
-    "name": "kept off alive after the stop",
-    "file": "src/app.js",
-    "from": "        this.timers.clearTimeout(off.timer);\n      }\n      this.offs.clear();",
-    "to": "      }"
-  },
-  {
-    "name": "the command does not wait for a board coming back",
-    "file": "src/app.js",
-    "from": "(await this.seenOffBy(off, answerBy))",
-    "to": "false"
-  },
-  {
-    "name": "failed off not in the status",
-    "file": "src/app.js",
-    "from": "const shown = T.withOffs([...this.offs.values()], message);",
-    "to": "const shown = message;"
-  },
-  {
-    "name": "failed off in the status for ever",
-    "file": "src/app.js",
-    "from": "    if (off && !off.active) {\n      this.forgetOff(base);",
-    "to": "    if (off && !off.active) {"
-  },
-  {
     "name": "connection kept without an acknowledgement",
     "file": "src/app.js",
     "from": "    } else if (outcome === 'unanswered' && this.client === client) {\n      this.cutConnection();\n    }",
@@ -428,20 +284,14 @@
   {
     "name": "already so without the board",
     "file": "src/app.js",
-    "from": "        ok = true;\n        if (already) {\n          resolve('seen');\n        }",
-    "to": "        ok = true;"
+    "from": "        if (already) {\n          resolve('seen');\n        }",
+    "to": ""
   },
   {
     "name": "already so: any reply is enough",
     "file": "src/app.js",
     "from": "        if (text !== REPLIES.OK) {\n          reply = text;\n          return;\n        }",
     "to": "        reply = text;"
-  },
-  {
-    "name": "the last reply wins for an off",
-    "file": "src/app.js",
-    "from": "ok || reply === undefined ?",
-    "to": "reply === undefined ?"
   },
   {
     "name": "retained reply taken",
@@ -454,12 +304,6 @@
     "file": "src/app.js",
     "from": "unit.replies.filter((entry) => entry.until > now)",
     "to": "unit.replies.filter((entry) => unit.waiting.get(FEATURES.FAN) === entry.waiter)"
-  },
-  {
-    "name": "unconfirmed mode before an off",
-    "file": "src/app.js",
-    "from": "[key, ...(key === FEATURES.POWER ? [FEATURES.MODE] : [])]",
-    "to": "[key]"
   },
   {
     "name": "erased topic proves",
@@ -516,12 +360,6 @@
     "to": ""
   },
   {
-    "name": "firmware not learned from the reply",
-    "file": "src/app.js",
-    "from": "      unit.byMode = text === REPLIES.UNKNOWN;",
-    "to": ""
-  },
-  {
     "name": "configuration not read: wrong cause",
     "file": "src/app.js",
     "from": "    if (!this.started) {\n      throw",
@@ -544,5 +382,281 @@
     "file": "src/aircon.js",
     "from": "['6', 8]",
     "to": "['6', 7]"
+  },
+  {
+    "name": "off gives no way to a newer on",
+    "file": "src/app.js",
+    "from": "        if (off && (answer.code === 0 || answer.lost === true)) {\n          this.replaceOff(off);\n        }\n",
+    "to": ""
+  },
+  {
+    "name": "off: an on that nobody took replaces it",
+    "file": "src/app.js",
+    "from": "if (off && (answer.code === 0 || answer.lost === true)) {",
+    "to": "if (off) {"
+  },
+  {
+    "name": "off: an on not acknowledged does not replace it",
+    "file": "src/app.js",
+    "from": "      if (unacknowledged()) {\n        this.replaceOff(off);\n      } else {",
+    "to": "      {"
+  },
+  {
+    "name": "off not resumed after an on that nobody took",
+    "file": "src/app.js",
+    "from": "        this.sendOff(off);\n      }\n    }\n    for (const send",
+    "to": "      }\n    }\n    for (const send"
+  },
+  {
+    "name": "off: sent again while an on is leaving",
+    "file": "src/app.js",
+    "from": "      off.held > 0 ||\n",
+    "to": ""
+  },
+  {
+    "name": "off: any command replaces it",
+    "file": "src/app.js",
+    "from": "const off = STARTS.includes(key) ? this.offs.get(unit.base) : undefined;",
+    "to": "const off = this.offs.get(unit.base);"
+  },
+  {
+    "name": "off: a mode does not replace it",
+    "file": "src/app.js",
+    "from": "const STARTS = [FEATURES.POWER, FEATURES.MODE];",
+    "to": "const STARTS = [FEATURES.POWER];"
+  },
+  {
+    "name": "off: cancelled by a command that does not leave",
+    "file": "src/app.js",
+    "from": "    if (!this.client?.connected) {\n      throw this.error(this.noBroker());",
+    "to": "    if (this.offs.get(unit.base)) this.replaceOff(this.offs.get(unit.base));\n    if (!this.client?.connected) {\n      throw this.error(this.noBroker());"
+  },
+  {
+    "name": "off sends refused credentials",
+    "file": "src/app.js",
+    "from": "if (this.config.problem || this.stopped || this.credKey === this.refusedKey) {",
+    "to": "if (this.config.problem || this.stopped) {"
+  },
+  {
+    "name": "off chases with refused credentials",
+    "file": "src/app.js",
+    "from": "      this.credKey === this.refusedKey ||\n      this.pauseDue > now",
+    "to": "      this.pauseDue > now"
+  },
+  {
+    "name": "off does not reconnect",
+    "file": "src/app.js",
+    "from": "      this.connectForOff(off);\n",
+    "to": ""
+  },
+  {
+    "name": "off: the connection made again at each ack missed in 1 s",
+    "file": "src/app.js",
+    "from": "off.lost ? TIMINGS.commandAnswerBy : TIMINGS.offAck",
+    "to": "TIMINGS.offAck"
+  },
+  {
+    "name": "off: dead connection kept until the deadline",
+    "file": "src/app.js",
+    "from": "off.lost ? TIMINGS.commandAnswerBy : TIMINGS.offAck",
+    "to": "TIMINGS.commandAnswerBy"
+  },
+  {
+    "name": "off: a dead connection never made again",
+    "file": "src/app.js",
+    "from": "      if (this.client === client) {\n        this.cutConnection();\n      }\n    }, patience",
+    "to": "    }, patience"
+  },
+  {
+    "name": "off: one publication only",
+    "file": "src/app.js",
+    "from": "    off.pace = this.timers.setTimeout(() => this.sendOff(off), TIMINGS.offAgain);\n",
+    "to": ""
+  },
+  {
+    "name": "off: a series without end",
+    "file": "src/constants.js",
+    "from": "offSeries: 20",
+    "to": "offSeries: 10000"
+  },
+  {
+    "name": "off: sends unbounded in all",
+    "file": "src/constants.js",
+    "from": "offSends: 120",
+    "to": "offSends: 100000"
+  },
+  {
+    "name": "off: sent after its time",
+    "file": "src/app.js",
+    "from": "      at >= off.until\n",
+    "to": "      false\n"
+  },
+  {
+    "name": "off open for ever",
+    "file": "src/app.js",
+    "from": "    off.expiry = this.afterUntil(off.until, () => {\n      this.closeOff(off);",
+    "to": "    off.expiry = this.afterUntil(off.until, () => {"
+  },
+  {
+    "name": "off not sent at our connection",
+    "file": "src/app.js",
+    "from": "    for (const off of this.offs.values()) {\n      this.launchOff(off);\n    }\n",
+    "to": ""
+  },
+  {
+    "name": "off not sent when the board connects",
+    "file": "src/app.js",
+    "from": "      if (off) {\n        this.launchOff(off);\n      }\n",
+    "to": ""
+  },
+  {
+    "name": "off: one publication when the board connects",
+    "file": "src/app.js",
+    "from": "      if (off) {\n        this.launchOff(off);",
+    "to": "      if (off) {\n        off.again = 1;\n        this.sendOff(off);"
+  },
+  {
+    "name": "off: proven by the acknowledgement of the broker",
+    "file": "src/app.js",
+    "from": "          off.left = true;\n",
+    "to": "          off.left = true;\n          this.closeOff(off);\n"
+  },
+  {
+    "name": "off sent again though the board has it",
+    "file": "src/app.js",
+    "from": "        this.offTaken(off, unit);\n",
+    "to": ""
+  },
+  {
+    "name": "off: a lone \"o.k.\" is a proof",
+    "file": "src/app.js",
+    "from": "if (byMode || (previous === REPLIES.OK && text === REPLIES.INVALID)) {",
+    "to": "if (byMode || text === REPLIES.OK) {"
+  },
+  {
+    "name": "off: a lone error is a proof",
+    "file": "src/app.js",
+    "from": "(previous === REPLIES.OK && text === REPLIES.INVALID)",
+    "to": "text === REPLIES.INVALID"
+  },
+  {
+    "name": "off: a proof across a connection of the board",
+    "file": "src/app.js",
+    "from": "    unit.lastReply = undefined;\n",
+    "to": ""
+  },
+  {
+    "name": "off: any live Power On ends it",
+    "file": "src/app.js",
+    "from": "before?.current && before.value.state === 0 && !this.maybeStarting(unit);\n      if",
+    "to": "true;\n      if"
+  },
+  {
+    "name": "off: turned on again, still sent",
+    "file": "src/app.js",
+    "from": "before?.current && before.value.state === 0 && !this.maybeStarting(unit);\n      if",
+    "to": "false;\n      if"
+  },
+  {
+    "name": "off: a Power On after a retained Off ends it",
+    "file": "src/app.js",
+    "from": "before?.current && before.value.state === 0 && !this.maybeStarting(unit);\n      if",
+    "to": "before?.value.state === 0 && !this.maybeStarting(unit);\n      if"
+  },
+  {
+    "name": "off: the Power On of our own on ends it",
+    "file": "src/app.js",
+    "from": "before?.current && before.value.state === 0 && !this.maybeStarting(unit);\n      if",
+    "to": "before?.current && before.value.state === 0;\n      if"
+  },
+  {
+    "name": "already off trusted after an unconfirmed on or mode",
+    "file": "src/app.js",
+    "from": "if (power?.current && power.value.state === 0 && !this.maybeStarting(unit)) {",
+    "to": "if (power?.current && power.value.state === 0) {"
+  },
+  {
+    "name": "already off trusted on a value of a running unit",
+    "file": "src/app.js",
+    "from": "if (power?.current && power.value.state === 0 && !this.maybeStarting(unit)) {",
+    "to": "if (true) {"
+  },
+  {
+    "name": "off refused by the broker, sent again",
+    "file": "src/app.js",
+    "from": "          [off.denied] = codes;\n          this.closeOff(off);",
+    "to": "          [off.denied] = codes;"
+  },
+  {
+    "name": "off alive after the stop",
+    "file": "src/app.js",
+    "from": "    off.open = false;\n    this.timers.clearTimeout(off.expiry);",
+    "to": "    off.open = false;"
+  },
+  {
+    "name": "failed off not in the status",
+    "file": "src/app.js",
+    "from": "const shown = T.withOffs(failed, message);",
+    "to": "const shown = message;"
+  },
+  {
+    "name": "an off under way said failed",
+    "file": "src/app.js",
+    "from": ".filter((off) => off.failed)",
+    "to": ""
+  },
+  {
+    "name": "failed off in the status for ever",
+    "file": "src/app.js",
+    "from": "      if (off && value.state === 0) {\n        this.forgetOff(off, 'off');",
+    "to": "      if (off && value.state === 0) {\n        this.answerOff(off, 'off');"
+  },
+  {
+    "name": "failed off erased by any command",
+    "file": "src/app.js",
+    "from": "if (STARTS.includes(key) && failedOff && !failedOff.open) {",
+    "to": "if (failedOff && !failedOff.open) {"
+  },
+  {
+    "name": "failed off not erased by a mode obeyed",
+    "file": "src/app.js",
+    "from": "      this.forgetOff(failedOff, 'replaced');\n",
+    "to": ""
+  },
+  {
+    "name": "off asked twice: the first forgotten",
+    "file": "src/app.js",
+    "from": "waiters: before?.waiters ?? new Set(),",
+    "to": "waiters: new Set(),"
+  },
+  {
+    "name": "negative timer",
+    "file": "src/app.js",
+    "from": "Math.max(0, time - this.monotonic())",
+    "to": "time - this.monotonic()"
+  },
+  {
+    "name": "any packet answers the ping",
+    "file": "src/mqtt.js",
+    "from": "packet?.cmd === 'pingresp' && resolve(true)",
+    "to": "resolve(true)"
+  },
+  {
+    "name": "off in the pause: no pause again",
+    "file": "src/app.js",
+    "from": "      this.unanswered = 1;\n",
+    "to": "      this.unanswered = 0;\n"
+  },
+  {
+    "name": "firmware not learned from the replies to an off",
+    "file": "src/app.js",
+    "from": "        unit.byMode = byMode;\n",
+    "to": ""
+  },
+  {
+    "name": "firmware not learned from the reply to an on",
+    "file": "src/app.js",
+    "from": "    if (topic === 'Power' && text === REPLIES.UNKNOWN) {\n      unit.byMode = true;\n    }\n",
+    "to": ""
   }
 ]

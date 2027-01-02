@@ -23,8 +23,11 @@ Handoff document: what is done, what was decided, what comes next.
   that never sends code 16 gives "sent, not confirmed yet".
 - `Troom` at -15.25 and 48.5 °C (its byte at 0x00 and 0xff) is taken as "not read";
   the documentation gives 0 to 35 °C, but no real board confirmed it.
-- Left open: a scene "off" then "setpoint" with the broker down gives the kept off
-  up, since any newer command does.
+- An off whose answer is late: the 2 minutes, the series and the rule on a live
+  `Power On` were checked with a real Mosquitto and boards simulated after the
+  firmware (`connected` 1, subscription, then every value), not with a real board.
+- Left open: while an off is open, a broker whose machine dies without closing the
+  connection is only noticed by the MQTT keepalive (up to 90 s), then the off is sent.
 
 ## Decisions
 
@@ -56,17 +59,22 @@ Handoff document: what is done, what was decided, what comes next.
   `POWERON_WHEN_CHANGING_MODE` has no `set/Power`, the other one no `Mode Off`;
   each answers the wrong one with an error and changes nothing. No guess on the
   firmware can then make an off fail.
-- **Off: tried again, then kept 2 minutes in memory.** Within the 3.5 s of the
-  command: a new connection every 250 ms, and a second publication on a new
-  connection when the first one is not acknowledged after 1 s (an off published
-  twice changes nothing). Then kept (never in /data, never after a restart) for one
-  send when the connection of Gladys or of the board comes back. The board gives no
-  date of its changes, and an off leaving late could stop a heating turned on
-  again with the remote control: hence 2 minutes at most, and the off given up on
-  any newer command and any live `Power`. A send that nobody took (code 16) does not
-  count as the one send: a board subscribes a little after it connects, and after
-  this integration when the broker restarts. Not kept: refused by the broker, or
-  answered "o.k." by the board (it has it).
+- **Off: open until the board proves it has it**, 2 minutes at most after it was
+  asked for, in memory only (never in /data, never after a restart). The proof: a live
+  `Power Off`, or its "o.k." (`cmd_received`); never the acknowledgement of the broker,
+  which also answers 0 in MQTT 3.1.1, or for another subscriber of `#`, when the board
+  hears nothing.
+  - Sent in series (every 250 ms, 5 s) when asked for, when our connection comes back
+    and on a live `connected` 1: the board says so before it subscribes. 120 sends at
+    most: six full series; more returns than that without an answer is a board that will
+    not answer.
+  - "o.k." is taken with the error that goes with it (each off is two messages):
+    after lost messages, a lone "o.k." may answer another command.
+  - Cancelled only by an on or a mode of Gladys that left (not refused, not code 16),
+    or by a live `Power On` that follows a live off on the same connection of the board:
+    the `Power On` of a board that connects is a picture, not a gesture. The cost: a unit
+    turned off and on with the remote control while its board is away is turned off.
+  - Closed at once when the broker refuses the message (rights).
 - **The failed off is in the status**: Gladys shows no text of the module for a
   command (`DeviceCommandError.jsx` since 5.3.4, nothing before nor in scenes).
 - **Other commands: a ping first, the connection reset after.** A reset
@@ -83,10 +91,11 @@ Handoff document: what is done, what was decided, what comes next.
   asked, the firmware publishes nothing: its "o.k." (`cmd_received`) is then needed,
   unless an opposite command left less than 15 s before unconfirmed. The
   acknowledgement of the broker alone is no success (a board without Wi-Fi). A valid
-  setpoint has no reply: sending the current one again is "not confirmed yet".
+  setpoint has no reply: sending the current one again is "not confirmed yet" (kept
+  as it is, see Ideas).
 - **Replies are matched in order**: `cmd_received` does not name the command. An off
-  gets one "o.k." and one error, the first wins; the reply to `set/Power` also tells
-  which kind of firmware it is.
+  gets "o.k." then an error, or an error then "o.k.": this also tells which kind of
+  firmware it is.
 - **Setpoint**: refused outside 18 to 30 °C (the limits of the firmware), rounded
   to 0.5 °C.
 - **Fan**: four speeds on LOW, LOW_MID, MID_HIGH, HIGH, which keeps their order.
@@ -98,6 +107,9 @@ Handoff document: what is done, what was decided, what comes next.
 
 ## Ideas
 
+- A proof for a setpoint already set: follow it with an invalid one (`set/Tsetpoint`
+  = 0), which the firmware answers with "invalid parameter" without changing anything.
+  Read in the code, never tried on a board: not done.
 - A scene trigger on the error code (today: a text).
 - 3D auto, passive mode, room temperature sent to the board, compressor and run
   hours (`OpData/`). The energy counter restarts from zero at each power on: it

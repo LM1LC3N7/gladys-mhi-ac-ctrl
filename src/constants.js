@@ -53,10 +53,16 @@ export const LIMITS = {
   payloadBytes: 128,
   /** Air conditioners followed at once. */
   units: 16,
-  /** Publications of one "off", on as many connections. */
-  offTries: 3,
-  /** Tries of a kept off while a board that connects has not subscribed yet. */
-  offBoardTries: 20,
+  /**
+   * Publications of an "off" without a proof of the board: in one series (5 s: a
+   * board subscribes at most a few hundred ms after it says it connects)...
+   */
+  offSeries: 20,
+  /**
+   * ...and in all: six series. A board or a broker that came back more often than
+   * that within two minutes, and never answered, will not obey the next one.
+   */
+  offSends: 120,
   /** One topic prefix (the firmware has 100 characters for a whole topic). */
   prefix: 90,
 };
@@ -92,15 +98,12 @@ export const TIMINGS = {
    */
   adoptAfter: 3 * SECOND,
   /**
-   * A command is answered by then (Gladys waits 5 s). "Off" may use the first
-   * part of it to connect to the broker again.
+   * A command is answered by then (Gladys waits 5 s).
    */
   commandAnswerBy: 3_500,
-  commandConnectBy: 2_500,
   /**
    * "Off" on a dead connection. Without an acknowledgement after `offAck`, the
-   * connection is dropped and the off published again on a new one
-   * (LIMITS.offTries). An attempt to connect still without an answer after
+   * connection is dropped, once, and the off published again on a new one. An attempt to connect still without an answer after
    * `offAttempt` is replaced, once; a failed one is made again after
    * `offRetry` (`offRetryUnanswered` when the broker closed it without a word).
    */
@@ -109,16 +112,14 @@ export const TIMINGS = {
   offRetry: 250,
   offRetryUnanswered: SECOND,
   /**
-   * An off not confirmed by then is kept this long, in memory only, for one
-   * send when the connection comes back; the broker is tried this often.
+   * An off without a proof of the board stays open this long after it was asked
+   * for, in memory only; once its command is answered, a broker that is down is
+   * tried this often.
    */
   offKeep: 2 * MINUTE,
   offKeptRetry: 2 * SECOND,
-  /**
-   * A board says `connected` a few ms before it subscribes: a kept off that
-   * nobody took (code 16) is tried again this often (LIMITS.offBoardTries).
-   */
-  offBoardRetry: 50,
+  /** An open off is published again this often (LIMITS.offSeries). */
+  offAgain: 250,
   /** The board answers a message (`cmd_received`) within this. */
   replyWithin: 5 * SECOND,
   /** Before any command but "off": the broker must answer a ping within this. */

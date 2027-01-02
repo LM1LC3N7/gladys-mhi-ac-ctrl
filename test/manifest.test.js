@@ -157,7 +157,8 @@ test('the actions are the ones the code handles; one place publishes on the brok
   for (const file of ['app', 'aircon', 'publisher', 'handlers']) {
     assert.equal(count(file, /\.publish(Async)?\(/g), 0, file);
   }
-  assert.equal(count('app', /publishOnce\(/g), 1, 'the commands only');
+  // The commands (transmit), and an off (sendOff).
+  assert.equal(count('app', /publishOnce\(/g), 2, 'the commands only');
 });
 
 const fullDevice = (language) =>

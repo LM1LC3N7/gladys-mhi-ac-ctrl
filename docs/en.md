@@ -87,6 +87,9 @@ Without the **Allow the commands** option, Gladys sends nothing, **except off**.
 - A command other than off leaves **once**, and only if the broker answers at that
   moment. It is never sent again by itself. If the broker does not acknowledge
   it, the integration closes the connection so that it does not leave later.
+- **Slow broker** (a remote one, for example): past about 1.1 seconds to answer, an
+  off works but makes the connection start again, and may be said "not confirmed";
+  past 1.5 seconds, everything but off is refused.
 - A setpoint outside 18 to 30 °C is refused. The air conditioner only knows
   whole degrees: 20.5 °C becomes 21 °C (except with the `ENHANCED_RESOLUTION`
   option of the firmware, see its documentation).
@@ -101,14 +104,25 @@ Without the **Allow the commands** option, Gladys sends nothing, **except off**.
 ### Off
 
 Off leaves even when the board is said to be offline. If the connection to the
-broker is down or dead, the integration connects again and sends it again during
-the 3.5 seconds of the command.
+broker is down or dead, the integration connects again and sends it again.
 
-If it is still not confirmed, off is kept in memory for **2 minutes at most**, and
-sent **once more** if the connection (of Gladys or of the board) comes back. It is
-given up as soon as you send another command to this air conditioner, or as the
-board says live that it is on or off, and when the integration restarts. After
-that, it is up to you to try again.
+A success is the air conditioner seen off. Without it, off stays in memory for
+**2 minutes at most** after you asked for it, and is sent again each time the
+connection of Gladys or of the board comes back, until the board answers that it
+has it (every quarter of a second for 5 seconds, 120 times at most in all). An off
+received twice changes nothing.
+
+In those 2 minutes, it is given up only if:
+
+- you turn the air conditioner on or choose a mode from Gladys, and that command
+  left. The setpoint, the fan, the vanes, or a command that was not sent, do not
+  cancel it;
+- Gladys sees it turned on again with the remote control: off, then on, without the
+  board or Gladys having lost the connection in between. If the board was
+  disconnected, Gladys can not see it, and may turn the air conditioner off;
+- the integration restarts.
+
+After that, it is up to you to try again.
 
 Off does not leave if the broker stays unreachable, if it refused your
 credentials or the message, if it closed the connection twice without an answer
@@ -130,7 +144,8 @@ of the integration.
 
 So an off that did not succeed is also written at the start of the **status of
 the integration** (its page in Gladys): "OFF NOT SENT to..." or "OFF NOT
-CONFIRMED...", until the air conditioner is seen off or obeys another command.
+CONFIRMED...", until the air conditioner is seen off, or obeys an on or a mode sent
+from Gladys.
 
 ## Current or old values?
 

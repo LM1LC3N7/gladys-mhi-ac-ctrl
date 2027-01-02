@@ -120,13 +120,13 @@ const KEPT = age(TIMINGS.offKeep);
 export const T = {
   /**
    * `message`, after the offs that did not succeed: the only place where Gladys
-   * shows it. [{ base, notice: 'unsent' | 'unconfirmed', kept }]
+   * shows it. [{ base, left: it may have left, open: it may still be sent }]
    */
   withOffs: (offs, message) => {
     const en = [];
     const fr = [];
-    const add = (notice, kept, textEn, textFr) => {
-      const bases = offs.filter((o) => o.notice === notice && o.kept === kept).map((o) => o.base);
+    const add = (left, open, textEn, textFr) => {
+      const bases = offs.filter((o) => o.left === left && o.open === open).map((o) => o.base);
       if (bases.length > 0) {
         const [a, b] = listed(bases);
         en.push(textEn(a));
@@ -134,21 +134,21 @@ export const T = {
       }
     };
     add(
-      'unsent',
+      false,
       true,
-      (n) => `OFF NOT SENT to: ${n}. One new try if the connection comes back within ${KEPT}.`,
-      (n) => `ARRÊT NON ENVOYÉ à : ${n}. Un nouvel essai si la connexion revient sous ${KEPT}.`,
+      (n) => `OFF NOT SENT to: ${n}. Sent if the connection comes back within ${KEPT}.`,
+      (n) => `ARRÊT NON ENVOYÉ à : ${n}. Envoyé si la connexion revient sous ${KEPT}.`,
     );
     add(
-      'unsent',
+      false,
       false,
       (n) => `OFF NOT SENT to: ${n}. Turn it off again.`,
       (n) => `ARRÊT NON ENVOYÉ à : ${n}. Recommencez.`,
     );
-    for (const kept of [true, false]) {
+    for (const open of [true, false]) {
       add(
-        'unconfirmed',
-        kept,
+        true,
+        open,
         (n) => `OFF NOT CONFIRMED: ${n}. Check the air conditioner.`,
         (n) => `ARRÊT NON CONFIRMÉ : ${n}. Vérifiez le climatiseur.`,
       );
@@ -333,12 +333,12 @@ export const ERRORS = {
     'The broker did not acknowledge the command: not confirmed. The connection was closed so that it does not leave later. Check the air conditioner.',
     "Le broker n'a pas accusé réception de la commande : pas confirmée. La connexion a été coupée pour qu'elle ne parte pas plus tard. Vérifiez le climatiseur.",
   ),
-  /** What happened to an off, and whether it is kept. */
-  off: (text, kept) =>
-    kept
+  /** What happened to an off, and whether it may still be sent. */
+  off: (text, open) =>
+    open
       ? both(
-          `${text.en} Off is sent once more if the connection comes back within ${KEPT}.`,
-          `${text.fr} L'arrêt est envoyé encore une fois si la connexion revient sous ${KEPT}.`,
+          `${text.en} Off is sent again if the connection (of Gladys or of the board) comes back within ${KEPT}.`,
+          `${text.fr} L'arrêt est renvoyé si la connexion (de Gladys ou de la carte) revient sous ${KEPT}.`,
         )
       : text,
   replaced: both(

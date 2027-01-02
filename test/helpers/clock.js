@@ -36,6 +36,8 @@ export function testClock({ start = Date.UTC(2026, 0, 1), step = 0.001 } = {}) {
   const pending = new Map();
   const read = () => (t += step);
   const add = (fn, ms, args, every) => {
+    // Node warns in the logs (TimeoutNegativeWarning): a bug of the app.
+    if (!(ms >= 0)) throw new RangeError(`timer of ${ms} ms`);
     const h = handle((seq += 1));
     const delay = Math.max(0, Number(ms) || 0);
     pending.set(h, { fn, args, at: t + delay, seq, every: every ? Math.max(1, delay) : 0 });

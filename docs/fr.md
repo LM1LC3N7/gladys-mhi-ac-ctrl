@@ -92,6 +92,9 @@ l'arrêt**.
   broker répond à ce moment-là. Elle n'est jamais renvoyée toute seule. Si le
   broker n'en accuse pas réception, l'intégration coupe la connexion pour qu'elle
   ne parte pas plus tard.
+- **Broker lent** (distant, par exemple) : au-delà d'environ 1,1 seconde pour
+  répondre, un arrêt marche mais fait refaire la connexion, et peut être dit « non
+  confirmé » ; au-delà de 1,5 seconde, tout sauf l'arrêt est refusé.
 - Une consigne hors de 18 à 30 °C est refusée. Le climatiseur ne connaît que
   les degrés entiers : 20,5 °C devient 21 °C (sauf avec l'option
   `ENHANCED_RESOLUTION` du micrologiciel, voir sa documentation).
@@ -106,14 +109,25 @@ l'arrêt**.
 ### L'arrêt
 
 L'arrêt part même si la carte est annoncée hors ligne. Si la connexion au broker
-est coupée ou morte, l'intégration se reconnecte et le renvoie pendant les
-3,5 secondes de la commande.
+est coupée ou morte, l'intégration se reconnecte et le renvoie.
 
-S'il n'est toujours pas confirmé, l'arrêt est gardé en mémoire **2 minutes au
-plus**, et envoyé **encore une fois** si la connexion (de Gladys ou de la carte)
-revient. Il est abandonné dès que vous envoyez une autre commande à ce
-climatiseur, dès que la carte dit en direct qu'il est allumé ou éteint, et au
-redémarrage de l'intégration. Ensuite, à vous de recommencer.
+L'arrêt est réussi quand le climatiseur est vu éteint. Sinon, il reste en mémoire
+**2 minutes au plus** après votre demande, et il est renvoyé à chaque retour de la
+connexion de Gladys ou de la carte, jusqu'à ce que la carte réponde qu'elle l'a
+reçu (tous les quarts de seconde pendant 5 secondes, 120 fois au plus en tout). Un
+arrêt reçu deux fois ne change rien.
+
+Pendant ces 2 minutes, il est abandonné seulement si :
+
+- vous allumez le climatiseur ou choisissez un mode depuis Gladys, et que cette
+  commande est partie. La consigne, la ventilation, les volets, ou une commande non
+  envoyée, ne l'annulent pas ;
+- Gladys voit qu'il a été rallumé à la télécommande : éteint, puis allumé, sans que
+  la carte ni Gladys aient perdu la connexion entre les deux. Si la carte était
+  déconnectée, Gladys ne peut pas le voir, et peut éteindre le climatiseur ;
+- l'intégration redémarre.
+
+Ensuite, à vous de recommencer.
 
 L'arrêt ne part pas si le broker reste injoignable, s'il a refusé vos
 identifiants ou le message, s'il a fermé deux fois la connexion sans répondre
@@ -135,8 +149,8 @@ dans les journaux de l'intégration.
 
 Un arrêt qui n'a pas abouti est donc aussi écrit au début du **statut de
 l'intégration** (sa page dans Gladys) : « ARRÊT NON ENVOYÉ à… » ou « ARRÊT NON
-CONFIRMÉ… », jusqu'à ce que le climatiseur soit vu éteint ou obéisse à une autre
-commande.
+CONFIRMÉ… », jusqu'à ce que le climatiseur soit vu éteint, ou obéisse à une marche ou
+à un mode envoyés depuis Gladys.
 
 ## Valeurs actuelles ou anciennes ?
 

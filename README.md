@@ -31,9 +31,9 @@ Gladys ⇄ SDK ⇄ src/handlers.js ⇄ src/app.js (MhiApp)
 - **Commands**: behind `allow_commands` (off by default), except off. One QoS 1
   message, never retained nor sent again, after a ping of the broker; a success is
   the new state published back (or the "o.k." of a board already in that state).
-  Off is sent as `set/Power` and `set/Mode`, for both kinds of firmware, again on a
-  new connection if the first one is dead, then kept 2 minutes in memory for one
-  more send. An off that failed is said in the status of the integration.
+  Off is sent as `set/Power` and `set/Mode`, for both kinds of firmware, again when
+  the connection or the board comes back within 2 minutes, until the board answers
+  that it has it (in memory only). An off that failed is said in the status of the integration.
 - **Failures**: refused credentials stop the client until new ones or the
   button; a connection closed twice without an answer waits 15 min, 1 h, 6 h,
   24 h; an unreachable broker is tried every 10 s, then every minute.

@@ -182,16 +182,14 @@ test('already in the state asked: the "o.k." of the board is a success, not the 
 });
 
 test('the reply to an earlier message is not the one of this command', async () => {
-  const c = await running({ board: { state: { Power: 'Off' } } });
-  // The "invalid parameter" of `Mode Off` arrives after the off succeeded.
-  const late = [];
+  const c = await running();
+  const reply = (text) => c.mqtt.last.deliver('MHI-AC-Ctrl/cmd_received', text);
+  // The state comes back before the reply of the same command.
   c.mqtt.broker.onCommand = (topic, payload, client) =>
-    topic.endsWith('/Power')
-      ? queueMicrotask(() => client.deliver('MHI-AC-Ctrl/cmd_received', 'o.k.'))
-      : late.push(() => client.deliver('MHI-AC-Ctrl/cmd_received', 'invalid parameter'));
-  assert.equal((await command(c, 'binary', 0)).success, true);
+    topic.endsWith('/Mode') && queueMicrotask(() => client.deliver('MHI-AC-Ctrl/Mode', payload));
+  assert.equal((await command(c, 'mode', 1)).success, true);
   const pending = await command(c, 'fan-speed', 5, { advance: false });
-  late[0]();
+  reply('invalid parameter');
   await c.clock.advance(4 * SECOND);
   await pending.done;
   assert.match(reason(pending.get()), /not confirmed yet/);
@@ -272,12 +270,10 @@ test('nobody listens (MQTT 5 code 16), or the broker refuses the topic: not appl
   const c = await running();
   c.mqtt.broker.onCommand = undefined;
   c.mqtt.broker.puback = 16;
-  for (const value of [1, 0]) {
-    const ack = await command(c, 'binary', value);
-    assert.equal(ack.success, false);
-    assert.match(reason(ack), /does not listen.*not applied/);
-    assert.ok(ack.after < SECOND);
-  }
+  const ack = await command(c, 'binary', 1);
+  assert.equal(ack.success, false);
+  assert.match(reason(ack), /does not listen.*not applied/);
+  assert.ok(ack.after < SECOND);
   c.mqtt.broker.puback = 135;
   assert.match(reason(await command(c, 'mode', 2)), /code 135.*not applied/);
 });
@@ -290,8 +286,9 @@ test('a board offline or never heard: nothing leaves, but off does', async () =>
   // The Last Will may be late: the off leaves, and the board answers.
   assert.equal((await command(c, 'binary', 0)).success, true);
   const d = await setup();
+  simulateBoard(d.mqtt);
   assert.match(reason(await command(d, 'mode', 1)), /Nothing received.*not sent/);
-  await command(d, 'binary', 0);
+  assert.equal((await command(d, 'binary', 0)).success, true);
   assert.deepEqual(sentCommands(d.mqtt), OFF);
 });
 
@@ -334,6 +331,18 @@ test('a broker that does not answer a ping: the command does not leave at all', 
   assert.ok(ack.after <= TIMINGS.brokerAnswer + 100, `${ack.after} ms`);
   assert.ok(first.ended, 'another connection');
   assert.equal(c.mqtt.clients.length, 2);
+  assert.deepEqual(sentCommands(c.mqtt), []);
+});
+
+test('a value of the board during the ping is not the answer of the broker', async () => {
+  const c = await running();
+  c.mqtt.broker.ping = 'none';
+  const pending = await command(c, 'binary', 1, { advance: false });
+  c.mqtt.last.emit('packetreceive', { cmd: 'publish', topic: 'MHI-AC-Ctrl/Troom' });
+  deliver(c.mqtt.last, { Troom: '20.50' });
+  await c.clock.advance(2 * SECOND);
+  await pending.done;
+  assert.match(reason(pending.get()), /does not answer any more: not sent/);
   assert.deepEqual(sentCommands(c.mqtt), []);
 });
 
@@ -474,7 +483,7 @@ test('off, the connection lost while sending: published again at once', async ()
   assert.equal(pending.get().success, true, reason(pending.get()));
 });
 
-test('a broker that closes at each off: three publications, then the kept one', async () => {
+test('a broker that closes at each off: one publication per connection, bounded', async () => {
   const c = await running();
   c.mqtt.broker.puback = 'none';
   c.mqtt.broker.onCommand = (topic, payload, client) =>
@@ -485,13 +494,14 @@ test('a broker that closes at each off: three publications, then the kept one', 
     queueMicrotask(() => !client.ended && client.open());
     return client;
   };
-  const pending = await command(c, 'binary', 0, { advance: false });
-  await c.clock.advance(4 * SECOND);
-  await pending.done;
-  assert.equal(pending.get().success, false);
-  assert.equal(c.mqtt.clients.filter((client) => client.published.length > 0).length, 4);
-  await c.clock.advance(MINUTE);
-  assert.equal(sentCommands(c.mqtt).length, 8);
+  const ack = await command(c, 'binary', 0);
+  assert.match(reason(ack), /sent again if the connection/);
+  await c.clock.advance(2 * MINUTE);
+  assert.ok(c.mqtt.clients.every((client) => client.published.length <= 2));
+  const sent = sentCommands(c.mqtt).length;
+  assert.ok(sent <= 2 * LIMITS.offSends, `${sent} messages`);
+  await c.clock.advance(5 * MINUTE);
+  assert.equal(sentCommands(c.mqtt).length, sent, 'nothing after 2 minutes');
 });
 
 test('off while a connection attempt is stuck: replaced after 1 s, once', async () => {
@@ -513,25 +523,25 @@ test('off while a connection attempt is stuck: replaced after 1 s, once', async 
   assert.equal(pending.get().success, true);
 });
 
-test('broker still down: off is not sent, said in the status, then leaves ONCE when it is back', async () => {
+test('broker still down: off is not sent, said in the status, then leaves when it is back', async () => {
   const c = await running();
   const broker = brokerDown(c);
   await settle();
   const ack = await command(c, 'binary', 0);
-  assert.match(reason(ack), /not reached: not sent.*once more if the connection comes back/);
+  assert.match(reason(ack), /not reached: not sent.*sent again if the connection .*2 min/);
   assert.ok(ack.after <= TIMINGS.commandAnswerBy + 100, `${ack.after} ms`);
-  assert.match(statusText(c.gladys), /^OFF NOT SENT to: MHI-AC-Ctrl. One new try.*2 min/);
+  assert.match(statusText(c.gladys), /^OFF NOT SENT to: MHI-AC-Ctrl. Sent if .*2 min/);
   assert.match(c.gladys.fake.connectionStatus.message.fr, /^ARRÊT NON ENVOYÉ à : MHI-AC-Ctrl/);
   await c.clock.advance(MINUTE);
-  c.board.mute = true;
+  c.board.slow = true;
   broker.up();
   await c.clock.advance(3 * SECOND);
-  assert.deepEqual(sentCommands(c.mqtt), OFF);
-  await c.clock.advance(4 * SECOND);
+  assert.deepEqual(sentCommands(c.mqtt), OFF, 'once: the board answered "o.k."');
   assert.match(statusText(c.gladys), /^OFF NOT CONFIRMED: MHI-AC-Ctrl/);
-  // Another loss of the connection: not sent a second time.
+  // Another loss of the connection, or of the board: it has it, not sent again.
   c.mqtt.last.close();
   c.mqtt.last.open();
+  deliver(c.mqtt.last, { connected: '1', Power: 'On' });
   await c.clock.advance(10 * SECOND);
   assert.deepEqual(sentCommands(c.mqtt), OFF);
   deliver(c.mqtt.last, { Power: 'Off' });
@@ -552,16 +562,63 @@ test('a kept off is given up after 2 minutes; the status still says it', async (
   await c.clock.advance(5 * MINUTE);
   assert.ok(c.mqtt.last.connected);
   assert.deepEqual(sentCommands(c.mqtt), []);
-  // The next command that succeeds erases it.
-  deliver(c.mqtt.last, { ...VALUES, Power: 'On' });
-  assert.equal((await command(c, 'fan-speed', 5)).success, true);
-  assert.doesNotMatch(statusText(c.gladys), /OFF/);
+  // The unit still runs: only an on or a mode that succeeds erases it.
+  for (const [key, value, said] of [
+    ['fan-speed', 5, true],
+    ['target-temperature', 23, true],
+    ['mode', 1, false],
+  ]) {
+    deliver(c.mqtt.last, { ...VALUES, Power: 'On' });
+    assert.equal((await command(c, key, value)).success, true);
+    assert.equal(/OFF NOT SENT/.test(statusText(c.gladys)), said, key);
+  }
 });
 
-test('a kept off is cancelled by any newer command, even one that does not leave', async () => {
+test('the last moment of an off: a board back after 2 minutes gets nothing', async () => {
+  const c = await running();
+  boardAway(c);
+  const from = c.clock.elapsed;
+  await command(c, 'binary', 0);
+  // The time is over, its timer late (a busy machine).
+  await c.clock.advance(TIMINGS.offKeep - (c.clock.elapsed - from) - 0.01);
+  const sent = sentCommands(c.mqtt).length;
+  for (let i = 0; i < 20; i += 1) c.clock.monotonic();
+  deliver(c.mqtt.last, { connected: '1' });
+  assert.equal(sentCommands(c.mqtt).length, sent);
+});
+
+/**
+ * The board leaves: nobody takes the commands. The broker says so in MQTT 5
+ * (code 16), but not in 3.1.1 nor when something else listens to everything (0).
+ */
+function boardAway(c, puback = 16) {
+  const obey = c.mqtt.broker.onCommand;
+  c.mqtt.broker.puback = puback;
+  c.mqtt.broker.onCommand = undefined;
+  return {
+    /** It subscribes: from now on, it obeys. */
+    subscribe: () => {
+      c.mqtt.broker.puback = 0;
+      c.mqtt.broker.onCommand = obey;
+    },
+    /** As the firmware: `connected`, a little later its subscription, then all its values. */
+    async comeBack({ gap = 10 } = {}) {
+      deliver(c.mqtt.last, { connected: '1', Version: '2.8' });
+      await c.clock.advance(gap);
+      this.subscribe();
+      await c.clock.advance(30);
+      const { Power, Mode, Tsetpoint } = c.board.state;
+      deliver(c.mqtt.last, { Power, Mode, Troom: '20.25', Tsetpoint });
+    },
+  };
+}
+
+test('a command that does not leave never cancels an open off, whatever it is', async () => {
   for (const [key, value] of [
     ['binary', 1],
+    ['mode', 1],
     ['target-temperature', 23],
+    ['fan-speed', 5],
   ]) {
     const c = await running();
     const broker = brokerDown(c);
@@ -569,28 +626,273 @@ test('a kept off is cancelled by any newer command, even one that does not leave
     await command(c, 'binary', 0);
     assert.match(reason(await command(c, key, value)), /not reached: not sent/);
     broker.up();
-    c.mqtt.last.open();
-    await c.clock.advance(MINUTE);
-    assert.ok(c.mqtt.last.connected);
-    assert.deepEqual(sentCommands(c.mqtt), [], key);
+    await c.clock.advance(5 * SECOND);
+    assert.deepEqual(sentCommands(c.mqtt), OFF, key);
+    assert.equal(c.board.state.Power, 'Off', key);
   }
 });
 
-test('a kept off is cancelled by a live Power, not by a retained one', async () => {
-  for (const [retain, sent] of [
-    [false, [...OFF]],
-    [true, [...OFF, ...OFF]],
+test('an on that nobody took (code 16) does not cancel an open off', async () => {
+  const c = await running();
+  const board = boardAway(c);
+  await command(c, 'binary', 0);
+  await c.clock.advance(5 * SECOND);
+  assert.match(reason(await command(c, 'binary', 1)), /not applied/);
+  await board.comeBack();
+  await c.clock.advance(SECOND);
+  assert.equal(c.board.state.Power, 'Off');
+});
+
+test('the setpoint, fan and vanes of a scene, sent after its off, do not cancel it', async () => {
+  const c = await running();
+  const board = boardAway(c, 0);
+  const pending = [];
+  for (const [key, value] of [
+    ['binary', 0],
+    ['target-temperature', 23],
+    ['fan-speed', 5],
+    ['swing-vertical', 1],
   ]) {
-    const c = await running();
-    c.board.mute = true;
-    const ack = await command(c, 'binary', 0);
-    assert.match(reason(ack), /not confirmed yet.*once more/);
-    deliver(c.mqtt.last, { Power: 'On' }, { retain });
-    c.mqtt.last.close();
-    c.mqtt.last.open();
-    await c.clock.advance(MINUTE);
-    assert.deepEqual(sentCommands(c.mqtt), sent, `retained: ${retain}`);
+    pending.push(await command(c, key, value, { advance: false }));
   }
+  await c.clock.advance(10 * SECOND);
+  await Promise.all(pending.map((p) => p.done));
+  assert.ok(sentCommands(c.mqtt).includes(`${SET}/Tsetpoint 23.0`), 'it did leave');
+  await board.comeBack();
+  await c.clock.advance(SECOND);
+  assert.equal(c.board.state.Power, 'Off');
+});
+
+for (const [key, value] of [
+  ['binary', 1],
+  ['mode', 1],
+]) {
+  test(`a newer command that left cancels an open off: ${key}`, async () => {
+    const c = await running();
+    const board = boardAway(c, 0);
+    await command(c, 'binary', 0);
+    assert.match(reason(await command(c, key, value)), /not confirmed yet/);
+    const sent = sentCommands(c.mqtt).length;
+    await board.comeBack();
+    await c.clock.advance(3 * MINUTE);
+    assert.equal(sentCommands(c.mqtt).length, sent);
+    assert.equal(c.board.state.Power, 'On');
+  });
+}
+
+for (const puback of [16, 0]) {
+  test(`the board comes back and repeats "Power On": the off is sent until it has it (code ${puback})`, async () => {
+    for (const gap of [0, 10, 300, 2000]) {
+      const c = await running();
+      const board = boardAway(c, puback);
+      const ack = await command(c, 'binary', 0);
+      assert.match(reason(ack), /sent again if the connection/);
+      await c.clock.advance(20 * SECOND);
+      const before = sentCommands(c.mqtt).length;
+      await c.clock.advance(20 * SECOND);
+      assert.equal(sentCommands(c.mqtt).length, before, 'nothing while the board is away');
+      await board.comeBack({ gap });
+      await c.clock.advance(SECOND);
+      assert.equal(c.board.state.Power, 'Off', `gap ${gap}`);
+      assert.doesNotMatch(statusText(c.gladys), /OFF/);
+      const sent = sentCommands(c.mqtt).length;
+      deliver(c.mqtt.last, { connected: '1' });
+      await c.clock.advance(MINUTE);
+      assert.equal(sentCommands(c.mqtt).length, sent, 'proven: never again');
+    }
+  });
+}
+
+test('the board comes back during the command of an off already acknowledged: sent again', async () => {
+  const c = await running();
+  const board = boardAway(c, 0);
+  const pending = await command(c, 'binary', 0, { advance: false });
+  await c.clock.advance(SECOND);
+  await board.comeBack();
+  await c.clock.advance(SECOND);
+  await pending.done;
+  assert.equal(pending.get().success, true, reason(pending.get()));
+  assert.equal(c.board.state.Power, 'Off');
+});
+
+test('this integration connects between `connected` and the subscription of the board: off all the same', async () => {
+  const c = await running();
+  const board = boardAway(c, 0);
+  await command(c, 'binary', 0);
+  c.mqtt.last.close();
+  c.mqtt.last.open();
+  deliver(c.mqtt.last, { connected: '1' }, { retain: true });
+  await c.clock.advance(50);
+  board.subscribe();
+  deliver(c.mqtt.last, { Power: 'On' });
+  await c.clock.advance(SECOND);
+  assert.equal(c.board.state.Power, 'Off');
+});
+
+test('turned on again with the remote control (off, then on, seen live): the off is over', async () => {
+  const c = await running({ board: { state: { Power: 'Off' } } });
+  const board = boardAway(c, 0);
+  await command(c, 'binary', 0);
+  const sent = sentCommands(c.mqtt).length;
+  c.board.state.Power = 'On';
+  deliver(c.mqtt.last, { Power: 'On' });
+  await board.comeBack();
+  await c.clock.advance(3 * MINUTE);
+  assert.equal(sentCommands(c.mqtt).length, sent);
+  assert.equal(c.board.state.Power, 'On');
+});
+
+test('a "Power On" that does not show it was turned on again does not end the off', async () => {
+  const live = (c, values) => deliver(c.mqtt.last, values);
+  const cases = {
+    'on before': { state: 'On', act: (c) => live(c, { Power: 'On' }) },
+    'the board connected in between': {
+      state: 'Off',
+      act: (c) => live(c, { connected: '1', Power: 'On' }),
+    },
+    'our connection lost in between': {
+      state: 'Off',
+      act: (c) => {
+        c.mqtt.last.close();
+        c.mqtt.last.open();
+        live(c, { Power: 'On' });
+      },
+    },
+    'a retained off only': {
+      state: 'On',
+      act: (c) => {
+        c.mqtt.last.close();
+        c.mqtt.last.open();
+        deliver(c.mqtt.last, { Power: 'Off' }, { retain: true });
+        live(c, { Power: 'On' });
+      },
+    },
+  };
+  for (const [name, { state, act }] of Object.entries(cases)) {
+    const c = await running({ board: { state: { Power: state } } });
+    const board = boardAway(c, 0);
+    await command(c, 'binary', 0);
+    act(c);
+    c.board.state.Power = 'On';
+    await c.clock.advance(10 * SECOND);
+    await board.comeBack();
+    await c.clock.advance(SECOND);
+    assert.equal(c.board.state.Power, 'Off', name);
+  }
+});
+
+test('the "Power On" of an on sent just before the off does not end it', async () => {
+  const c = await running({ board: { state: { Power: 'Off' } } });
+  c.board.mute = true;
+  await command(c, 'binary', 1, { advance: false });
+  const board = boardAway(c, 0);
+  const off = await command(c, 'binary', 0, { advance: false });
+  deliver(c.mqtt.last, { Power: 'On' });
+  await c.clock.advance(4 * SECOND);
+  await off.done;
+  c.board.mute = false;
+  await board.comeBack();
+  await c.clock.advance(SECOND);
+  assert.equal(c.board.state.Power, 'Off');
+});
+
+test('the "o.k." of another command, after offs lost on the way, is no proof', async () => {
+  const c = await running();
+  boardAway(c, 0);
+  const pending = await command(c, 'binary', 0, { advance: false });
+  c.mqtt.last.deliver('MHI-AC-Ctrl/cmd_received', 'o.k.');
+  c.mqtt.last.deliver('MHI-AC-Ctrl/cmd_received', 'o.k.');
+  const sent = sentCommands(c.mqtt).length;
+  await c.clock.advance(SECOND);
+  assert.ok(sentCommands(c.mqtt).length > sent, 'still sent');
+  // The same, across a new connection of the board: not one answer to one off.
+  deliver(c.mqtt.last, { connected: '1' });
+  c.mqtt.last.deliver('MHI-AC-Ctrl/cmd_received', 'invalid parameter');
+  const then = sentCommands(c.mqtt).length;
+  await c.clock.advance(SECOND);
+  assert.ok(sentCommands(c.mqtt).length > then, 'still sent');
+  await c.clock.advance(4 * SECOND);
+  await pending.done;
+});
+
+test('an on that is not acknowledged may have left: it cancels the off', async () => {
+  const c = await running();
+  const board = boardAway(c, 0);
+  await command(c, 'binary', 0);
+  await c.clock.advance(5 * SECOND);
+  c.mqtt.broker.puback = 'none';
+  assert.match(reason(await command(c, 'binary', 1)), /did not acknowledge/);
+  const sent = sentCommands(c.mqtt).length;
+  c.mqtt.last.open();
+  await board.comeBack();
+  await c.clock.advance(3 * MINUTE);
+  assert.equal(sentCommands(c.mqtt).length, sent);
+  assert.equal(c.board.state.Power, 'On');
+});
+
+test('an on that nobody took, in the middle of a series: the series goes on', async () => {
+  const c = await running();
+  const board = boardAway(c);
+  const off = await command(c, 'binary', 0, { advance: false });
+  await c.clock.advance(600);
+  // The broker takes longer to say so than the pace of the series.
+  c.mqtt.broker.puback = 'none';
+  await command(c, 'binary', 1, { advance: false });
+  const { lastId } = c.mqtt.last;
+  await c.clock.advance(400);
+  board.subscribe();
+  c.mqtt.last.emit('packetreceive', { cmd: 'puback', messageId: lastId, reasonCode: 16 });
+  await c.clock.advance(SECOND);
+  await off.done;
+  assert.equal(off.get().success, true, reason(off.get()));
+});
+
+test('an off under way is not said failed', async () => {
+  const c = await running();
+  c.board.slow = true;
+  const off = await command(c, 'binary', 0, { advance: false });
+  await c.clock.advance(2 * SECOND);
+  assert.doesNotMatch(statusText(c.gladys), /OFF/);
+  await c.clock.advance(2 * SECOND);
+  await off.done;
+  assert.match(statusText(c.gladys), /OFF NOT CONFIRMED/);
+});
+
+test('"already on" is not trusted just after an off not confirmed', async () => {
+  const c = await running();
+  c.board.slow = true;
+  await command(c, 'binary', 0);
+  assert.match(reason(await command(c, 'binary', 1)), /not confirmed yet/, 'it may be stopping');
+});
+
+test('credentials refused while an off is open: not sent again', async () => {
+  const c = await running();
+  c.mqtt.last.close();
+  const off = await command(c, 'binary', 0, { advance: false });
+  c.mqtt.last.refuse(5);
+  await off.done;
+  assert.match(reason(off.get()), /refused the credentials.*not sent/);
+  const { length } = c.mqtt.clients;
+  await c.clock.advance(3 * MINUTE);
+  assert.equal(c.mqtt.clients.length, length);
+});
+
+test('the first "on" tells that the firmware turns on by the mode: the next one uses it', async () => {
+  const c = await running({ board: { modePower: true, state: { Power: 'Off' } } });
+  assert.match(reason(await command(c, 'binary', 1)), /unknown command/);
+  assert.equal((await command(c, 'binary', 1)).success, true);
+  assert.deepEqual(sentCommands(c.mqtt), [`${SET}/Power On`, `${SET}/Mode Heat`]);
+});
+
+test('an off published again while an on is on its way: nothing of it after the on', async () => {
+  const c = await running();
+  boardAway(c, 0);
+  await command(c, 'binary', 0, { advance: false });
+  c.mqtt.broker.puback = 'none';
+  await command(c, 'binary', 1, { advance: false });
+  deliver(c.mqtt.last, { connected: '1' });
+  await c.clock.advance(700);
+  assert.equal(sentCommands(c.mqtt).at(-1), `${SET}/Power On`);
 });
 
 test('a kept off lives in memory only: nothing in /data, nothing after a restart', async () => {
@@ -613,38 +915,20 @@ test('a kept off lives in memory only: nothing in /data, nothing after a restart
   assert.doesNotMatch(statusText(again.gladys), /OFF/);
 });
 
-test('off taken by nobody: sent when the board connects, until it has subscribed', async () => {
+test('a board that connects again and again, never subscribed: a bounded number of sends', async () => {
   const c = await running();
-  c.mqtt.broker.puback = 16;
-  const obey = c.mqtt.broker.onCommand;
-  c.mqtt.broker.onCommand = undefined;
-  const ack = await command(c, 'binary', 0);
-  assert.match(reason(ack), /does not listen.*once more/);
-  await c.clock.advance(30 * SECOND);
-  assert.equal(sentCommands(c.mqtt).length, 2, 'nothing while the board is away');
-  deliver(c.mqtt.last, { connected: '1' });
-  await c.clock.advance(120);
-  c.mqtt.broker.puback = 0;
-  c.mqtt.broker.onCommand = obey;
-  await c.clock.advance(100);
-  assert.equal(c.board.state.Power, 'Off');
-  assert.doesNotMatch(statusText(c.gladys), /OFF/);
-  const count = sentCommands(c.mqtt).length;
-  assert.ok(count <= 10, `${count} messages`);
-  await c.clock.advance(MINUTE);
-  deliver(c.mqtt.last, { connected: '1' });
-  await c.clock.advance(MINUTE);
-  assert.equal(sentCommands(c.mqtt).length, count);
-});
-
-test('a board that connects but never subscribes: a bounded number of tries', async () => {
-  const c = await running();
-  c.mqtt.broker.puback = 16;
-  c.mqtt.broker.onCommand = undefined;
+  boardAway(c);
   await command(c, 'binary', 0);
+  await c.clock.advance(5 * SECOND);
+  assert.equal(sentCommands(c.mqtt).length, 2 * LIMITS.offSeries, 'one series');
   deliver(c.mqtt.last, { connected: '1' });
-  await c.clock.advance(MINUTE);
-  assert.equal(sentCommands(c.mqtt).length, 2 * (1 + 1 + LIMITS.offBoardTries));
+  await c.clock.advance(10 * SECOND);
+  assert.equal(sentCommands(c.mqtt).length, 4 * LIMITS.offSeries, 'one more');
+  for (let i = 0; i < 10; i += 1) {
+    deliver(c.mqtt.last, { connected: '1' });
+    await c.clock.advance(6 * SECOND);
+  }
+  assert.equal(sentCommands(c.mqtt).length, 2 * LIMITS.offSends);
 });
 
 test('the broker starts again and the board is back after this integration: off succeeds', async () => {
@@ -670,7 +954,7 @@ test('off refused by the broker (rights, credentials): said, not kept', async ()
   c.mqtt.broker.puback = 135;
   const ack = await command(c, 'binary', 0);
   assert.match(reason(ack), /code 135.*not applied/);
-  assert.doesNotMatch(reason(ack), /once more/);
+  assert.doesNotMatch(reason(ack), /again if/);
   assert.match(statusText(c.gladys), /^OFF NOT SENT.*Turn it off again/);
   c.mqtt.last.close();
   c.mqtt.last.open();
@@ -862,6 +1146,7 @@ test('an off waiting for the broker gives way to a newer on that left', async ()
   c.board.mute = true;
   const off = await command(c, 'binary', 0, { advance: false });
   const on = await command(c, 'binary', 1, { advance: false });
+  await c.clock.advance(1100);
   await off.done;
   assert.match(reason(off.get()), /replaced by a newer command/);
   await c.clock.advance(4 * SECOND);
@@ -919,19 +1204,59 @@ test('the connection dropped for one command: the others are answered at once', 
   assert.match(reason(second.get()), /maybe sent, not confirmed/);
 });
 
-test('an off answered by the board, or cancelled in time, is not sent at the next connection', async () => {
-  for (const act of ['answered', 'power']) {
-    const c = await running();
-    c.board.slow = true;
-    if (act === 'power') c.board.mute = true;
-    const pending = await command(c, 'binary', 0, { advance: false });
-    if (act === 'power') deliver(c.mqtt.last, { Power: 'On' });
-    await c.clock.advance(4 * SECOND);
-    await pending.done;
-    assert.doesNotMatch(reason(pending.get()), /once more/);
-    c.mqtt.last.close();
-    c.mqtt.last.open();
-    await c.clock.advance(MINUTE);
-    assert.deepEqual(sentCommands(c.mqtt), OFF, act);
-  }
+test('an off answered by the board ("o.k.") is not sent at the next connection', async () => {
+  const c = await running();
+  c.board.slow = true;
+  const ack = await command(c, 'binary', 0);
+  assert.doesNotMatch(reason(ack), /again if/);
+  c.mqtt.last.close();
+  c.mqtt.last.open();
+  deliver(c.mqtt.last, { connected: '1', Power: 'On' });
+  await c.clock.advance(MINUTE);
+  assert.deepEqual(sentCommands(c.mqtt), OFF);
+});
+
+test('an off asked twice: both commands succeed when the unit is seen off', async () => {
+  const c = await running();
+  c.board.slow = true;
+  const first = await command(c, 'binary', 0, { advance: false });
+  await c.clock.advance(500);
+  const second = await command(c, 'binary', 0, { advance: false });
+  await c.clock.advance(500);
+  deliver(c.mqtt.last, { Power: 'Off' });
+  await Promise.all([first.done, second.done]);
+  assert.ok(first.get().success && second.get().success);
+});
+
+test('a slow broker (1.2 s to acknowledge): the connection is made again once, not each second', async () => {
+  const c = await running();
+  const connect = c.app.connect;
+  c.app.connect = (...args) => {
+    const client = connect(...args);
+    queueMicrotask(() => !client.ended && client.open());
+    return client;
+  };
+  c.mqtt.broker.puback = 'none';
+  c.mqtt.broker.onCommand = (topic, payload, client) =>
+    c.clock.timers.setTimeout(() => {
+      const messageId = client.published.length - (topic.endsWith('/Power') ? 1 : 0);
+      if (!client.ended) client.emit('packetreceive', { cmd: 'puback', messageId, reasonCode: 0 });
+    }, 1200);
+  await command(c, 'binary', 0);
+  await c.clock.advance(30 * SECOND);
+  assert.equal(c.mqtt.clients.length, 2);
+});
+
+test('a machine asleep during the ping of a command: no negative timer, an answer', async () => {
+  const c = await running();
+  const monotonic = c.app.monotonic;
+  let late = 0;
+  c.app.monotonic = () => monotonic() + late;
+  const answer = callNow(c, 'fan-speed', 5).then(
+    () => 'done',
+    (err) => err.message,
+  );
+  late = 10 * SECOND;
+  await c.clock.advance(100);
+  assert.doesNotMatch(await within(answer), /timer/);
 });

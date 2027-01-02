@@ -149,7 +149,7 @@ test('transport: nobody listens on set/ (code 16 of MQTT 5): "not applied", at o
   b.publish(`${BASE}/Power`, 'On', { retain: true });
   await waitFor(() => a.app.units.get(BASE).proof, 'read');
   const t0 = performance.now();
-  const ack = await setPower(a, 0);
+  const ack = await setPower(a, 1);
   assert.match(JSON.stringify(ack), /does not listen/);
   assert.ok(performance.now() - t0 < 1500);
 });
