@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [0.1.1] - 2027-01-02
+
 ### Added
 
 - Mitsubishi Heavy Industries air conditioners fitted with an MHI-AC-Ctrl board,
@@ -22,3 +24,6 @@ the notes of the version's GitHub Release.
   An off that did not succeed is written in the status of the integration.
 - Old values kept by the broker are not shown as current before a live one.
 - "Test the connection": what each board sends, without publishing anything.
+
+[Unreleased]: https://github.com/LM1LC3N7/gladys-mhi-ac-ctrl/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/LM1LC3N7/gladys-mhi-ac-ctrl/releases/tag/v0.1.1

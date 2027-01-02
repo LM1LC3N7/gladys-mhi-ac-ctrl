@@ -1,6 +1,6 @@
 {
   "name": "gladys-mhi-ac-ctrl",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Gladys Assistant external integration for air conditioners of Mitsubishi Heavy Industries fitted with an MHI-AC-Ctrl board, over the MQTT broker of the user: on/off, mode, setpoint, fan, vanes, temperatures, error code. Unofficial.",
   "type": "module",
