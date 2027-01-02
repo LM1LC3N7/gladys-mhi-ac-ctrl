@@ -114,3 +114,7 @@ Handoff document: what is done, what was decided, what comes next.
 - 3D auto, passive mode, room temperature sent to the board, compressor and run
   hours (`OpData/`). The energy counter restarts from zero at each power on: it
   would need an index rebuilt from it.
+
+## Next patch
+
+Next patch (mhi-ac-ctrl-r3): the OFF NOT CONFIRMED notice stays after a wanted restart, clear it on an on confirmed late and on a restart seen live (m1); refused credentials: the text must not promise to send again (m2); tests for !off.open, waiters.size > 0 and last.left (m3)
